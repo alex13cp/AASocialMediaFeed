@@ -6,13 +6,18 @@ Runs the review-pack generator with current-user DPAPI secrets.
 .\run-daily.ps1 -CheckOnly
 .EXAMPLE
 .\run-daily.ps1 -NoAi -Video
+.EXAMPLE
+.\run-daily.ps1 -Kind batch
 #>
 [CmdletBinding()]
 param(
     [switch]$CheckOnly,
     [switch]$NoAi,
     [switch]$Video,
-    [switch]$Refresh
+    [switch]$Refresh,
+    # auto follows the weekly calendar; news or batch makes that pack type today.
+    [ValidateSet('auto', 'news', 'batch')]
+    [string]$Kind = 'auto'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -77,7 +82,7 @@ try {
     }
     $failureMessage = 'Could not decrypt the SQL password. Run configure-secrets.ps1 on this computer under the same Windows account.'
     $sqlPassword = Unprotect-KitSecret -Ciphertext $secrets.sql_password_dpapi
-    if (-not $NoAi -and -not $CheckOnly -and $secrets.PSObject.Properties['openai_api_key_dpapi'] -and
+    if (-not $NoAi -and -not $CheckOnly -and $Kind -ne 'batch' -and $secrets.PSObject.Properties['openai_api_key_dpapi'] -and
         -not [string]::IsNullOrWhiteSpace([string]$secrets.openai_api_key_dpapi)) {
         $failureMessage = 'Could not decrypt the API key. Run configure-secrets.ps1 again under this Windows account, or use -NoAi.'
         $apiKey = Unprotect-KitSecret -Ciphertext $secrets.openai_api_key_dpapi
@@ -89,6 +94,7 @@ try {
     if ($NoAi) { $engineArguments += ' --no-ai' }
     if ($Video) { $engineArguments += ' --video' }
     if ($Refresh) { $engineArguments += ' --refresh' }
+    if ($Kind -ne 'auto') { $engineArguments += ' --kind ' + $Kind }
     $startInfo = New-Object Diagnostics.ProcessStartInfo
     $startInfo.FileName = $pythonPath
     $startInfo.Arguments = $engineArguments

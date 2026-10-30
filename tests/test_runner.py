@@ -33,7 +33,7 @@ class RunnerTests(unittest.TestCase):
         stub = """import json, os, sys
 from pathlib import Path
 assert os.environ.get("ADHIGAM_SQL_PASSWORD") == "runner-test-sql-NOT-A-REAL-PASSWORD"
-expected_key = None if "--no-ai" in sys.argv or "--check-only" in sys.argv else "runner-test-api-NOT-A-REAL-KEY"
+expected_key = None if {"--no-ai", "--check-only", "batch"} & set(sys.argv) else "runner-test-api-NOT-A-REAL-KEY"
 assert os.environ.get("OPENAI_API_KEY") == expected_key
 print("OK: args=" + json.dumps(sys.argv[1:]))
 print("INFO: " + os.environ["ADHIGAM_SQL_PASSWORD"])
@@ -99,6 +99,19 @@ try {
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn('OK: args=["--mode", "live", "--check-only", "--no-ai", "--video", "--refresh"]',
                       result.stdout)
+
+    def test_kind_is_forwarded_and_batch_gets_no_api_key(self):
+        result = self.run_wrapper("-Kind", "batch")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('OK: args=["--mode", "live", "--kind", "batch"]', result.stdout)
+        result = self.run_wrapper("-Kind", "news", "-NoAi", "-Refresh")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('OK: args=["--mode", "live", "--no-ai", "--refresh", "--kind", "news"]', result.stdout)
+
+    def test_invalid_kind_is_rejected_before_launch(self):
+        result = self.run_wrapper("-Kind", "promo")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("OK: args=", result.stdout)
 
     def test_invalid_json_has_safe_stage_message(self):
         (self.root / "secrets.local.json").write_text("broken " + SQL_DUMMY, encoding="utf-8")

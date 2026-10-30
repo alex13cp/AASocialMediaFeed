@@ -165,6 +165,12 @@ The supplied Adhigam Avenue tree emblem is bundled at `assets/adhigam-avenue-log
 
 `config.json` can override the bundled logo with `logo_path` and can add an approved trainer or coaching photograph with `hero_image_path`. Use an absolute path with forward slashes, such as `C:/Brand/approved-photo.jpg`. Leave `hero_image_path` as null to use the branded geometric treatment. Changing brand or media settings requires `-Refresh` if a pack already exists for that day. Video preferences use weekday numbers Monday=0 through Sunday=6; the default `video_days` is `[3,4]`.
 
+To make a specific pack type today instead of following the weekly calendar, add `-Kind batch` or `-Kind news`. A batch run never uses the API key. A batch pack made on a news day is kept separately from that day's news pack:
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run-daily.ps1 -Kind batch
+~~~
+
 To force an additional MP4 or create a new draft version:
 
 ~~~powershell
