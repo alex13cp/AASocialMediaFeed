@@ -1,0 +1,59 @@
+{
+  "campaign": "level1-acc",
+  "timezone": "Asia/Kolkata",
+  "language": "English",
+  "sql": {
+    "server": "sql1003.site4now.net",
+    "database": "db_acdd48_adhigamavenue",
+    "username": ""
+  },
+  "ai": {
+    "enabled": true,
+    "model": "gpt-6-astra",
+    "max_output_tokens": 3500
+  },
+  "news": {
+    "lookback_days": 7,
+    "fallback_days": 30,
+    "allowed_domains": [
+      "coachingfederation.org",
+      "emccglobal.org",
+      "associationforcoaching.com",
+      "medicine.yale.edu",
+      "odnetwork.org",
+      "ccl.org",
+      "itaaworld.com",
+      "eatanews.org",
+      "anlp.org"
+    ]
+  },
+  "brand": {
+    "name": "Adhigam Avenue",
+    "descriptor": "COACH EDUCATION • LEADERSHIP • GROWTH",
+    "website": "adhigamavenue.com",
+    "email": "info@adhigamavenue.com",
+    "phone_us": "+1-(571) 578-7791",
+    "phone_india": "+91-9022725030",
+    "primary": "#123F3B",
+    "accent": "#D2A64A",
+    "background": "#F7F2E8",
+    "deep": "#071A20",
+    "forest": "#123F3B",
+    "gold": "#D2A64A",
+    "sage": "#9AB5A5",
+    "coral": "#D8663B",
+    "font_path": null,
+    "headline_font_path": null,
+    "serif_font_path": null,
+    "logo_path": "assets/adhigam-avenue-logo.png",
+    "hero_image_path": null
+  },
+  "media": {
+    "enabled": true,
+    "video": false,
+    "video_days": [
+      3,
+      4
+    ]
+  }
+}

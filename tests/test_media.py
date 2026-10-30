@@ -1,0 +1,101 @@
+"""Checks for optional dependencies, safe video execution and readable exports."""
+import builtins
+import copy
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from media import DEFAULTS, render_media, _font, _wrap
+
+PACK = {
+    'kind': 'batch', 'demo': True, 'title': 'Make space for a different conversation.',
+    'subtitle': 'Coach education for professionals across domains',
+    'facts': ['Explore a reflective learning approach.', 'Dates and fees await verification.'],
+    'cta': 'Review the programme details', 'source_credit': 'DEMO • Illustrative copy only • ₹',
+    'video_scenes': [{'text': 'Pause. Listen. Ask a better question.', 'duration': 6}],
+    'review_label': 'DRAFT — REVIEW BEFORE POSTING',
+}
+
+
+class MediaTests(unittest.TestCase):
+    def test_export_dimensions_and_no_mutation(self):
+        from PIL import Image
+        original = copy.deepcopy(PACK)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory, patch('media.subprocess.run') as run:
+            result = render_media(PACK, Path(directory), {})
+            sizes = []
+            for filename in result['images']:
+                with Image.open(filename) as image:
+                    sizes.append(image.size)
+                    self.assertEqual(image.mode, 'RGB')
+                    logo_area = image.crop((45, 35, 210, 210))
+                    self.assertGreater(len(logo_area.getcolors(maxcolors=100000)), 20)
+            self.assertEqual(sizes, [(1080, 1350), (1080, 1920)])
+            self.assertEqual(result['video']['status'], 'not_requested')
+            self.assertEqual(result['warnings'], [])
+            run.assert_not_called()
+        self.assertEqual(PACK, original)
+
+    def test_demo_ribbon_is_not_added_to_live_asset(self):
+        from PIL import Image
+        live = dict(PACK, demo=False, review_label='')
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory:
+            result = render_media(live, Path(directory), {})
+            demo_result = render_media(PACK, Path(directory) / 'demo', {})
+            coral = tuple(bytes.fromhex(DEFAULTS['coral'].lstrip('#')))
+            with Image.open(result['images'][0]) as image:
+                live_count = sum(1 for pixel in image.get_flattened_data() if pixel == coral)
+            with Image.open(demo_result['images'][0]) as image:
+                demo_count = sum(1 for pixel in image.get_flattened_data() if pixel == coral)
+            self.assertGreater(demo_count, live_count + 40000)
+    def test_video_missing_is_pending_and_keeps_images(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory, patch('media.shutil.which', return_value=None):
+            result = render_media(PACK, Path(directory), {}, make_video=True)
+        self.assertEqual(len(result['images']), 2)
+        self.assertEqual(result['video']['status'], 'pending')
+        self.assertFalse(result['video']['audio'])
+        self.assertTrue(result['warnings'])
+
+    def test_video_failure_is_nonfatal_and_uses_no_shell(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory:
+            with patch('media.shutil.which', return_value='ffmpeg'), patch(
+                'media.subprocess.run', side_effect=subprocess.TimeoutExpired('ffmpeg', 180)
+            ) as run:
+                result = render_media(PACK, Path(directory), {}, make_video=True)
+            self.assertEqual(result['video']['status'], 'pending')
+            self.assertFalse((Path(directory) / 'slideshow.mp4').exists())
+            self.assertFalse(any(Path(directory).glob('slides_*')))
+            self.assertIsInstance(run.call_args.args[0], list)
+            self.assertNotIn('shell', run.call_args.kwargs)
+            self.assertEqual(run.call_args.kwargs['timeout'], 180)
+
+    def test_missing_pillow_is_nonfatal(self):
+        real_import = builtins.__import__
+        def without_pillow(name, *args, **kwargs):
+            if name == 'PIL' or name.startswith('PIL.'):
+                raise ImportError('Pillow intentionally unavailable')
+            return real_import(name, *args, **kwargs)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory, patch('builtins.__import__', side_effect=without_pillow):
+            result = render_media(PACK, Path(directory), {}, make_video=True)
+        self.assertEqual(result['images'], [])
+        self.assertEqual(result['video']['status'], 'pending')
+
+    def test_long_tokens_wrap_and_oversize_copy_warns(self):
+        from PIL import Image, ImageDraw
+        draw = ImageDraw.Draw(Image.new('RGB', (1080, 1350)))
+        font = _font(36, {})
+        wrapped = _wrap(draw, 'x' * 180 + '\n₹12,000 — example', font, 300)
+        self.assertTrue(all(draw.textlength(line, font=font) <= 300 for line in wrapped.splitlines()))
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory:
+            result = render_media(dict(PACK, title='Long headline ' * 200), Path(directory), {})
+        self.assertIn('Text was shortened to fit; review the exported artwork.', result['warnings'])
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+

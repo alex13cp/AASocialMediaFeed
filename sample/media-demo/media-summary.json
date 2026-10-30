@@ -1,0 +1,19 @@
+{
+  "images": [
+    "C:\\Users\\Alexander\\Documents\\Codex\\2026-10-26\\want-to-create-a-marketing-campaign\\outputs\\windows-setup-kit\\sample\\media-demo\\feed.png",
+    "C:\\Users\\Alexander\\Documents\\Codex\\2026-10-26\\want-to-create-a-marketing-campaign\\outputs\\windows-setup-kit\\sample\\media-demo\\story.png"
+  ],
+  "video": {
+    "status": "ready",
+    "kind": "silent_text_slideshow",
+    "audio": false,
+    "trainer_footage": false,
+    "voice": false,
+    "path": "C:\\Users\\Alexander\\Documents\\Codex\\2026-10-26\\want-to-create-a-marketing-campaign\\outputs\\windows-setup-kit\\sample\\media-demo\\slideshow.mp4",
+    "duration_seconds": 30,
+    "width": 1080,
+    "height": 1920,
+    "fps": 24
+  },
+  "warnings": []
+}

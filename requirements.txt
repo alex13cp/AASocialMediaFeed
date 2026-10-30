@@ -1,0 +1,4 @@
+mssql-python
+openai
+tzdata
+Pillow

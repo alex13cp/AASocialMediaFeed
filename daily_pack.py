@@ -1,0 +1,364 @@
+"""Adhigam Avenue daily review packs. No social publishing or database writes."""
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, date, timedelta, timezone
+import hashlib
+import html
+import json
+from pathlib import Path
+import sys
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from batch_data import fetch_batches, validate_batch, batch_fingerprint, BatchDataError
+from news import research, select_story, NewsError
+
+ROOT = Path(__file__).resolve().parent
+TOPICS = {
+    0: "ICF, EMCC and Association for Coaching professional developments",
+    2: "emotional intelligence and organizational development research",
+    4: "executive coaching and life coaching professional research",
+    6: "transactional analysis, neurolinguistic programming and coaching ethics",
+}
+PLATFORMS = ("linkedin", "instagram", "facebook", "whatsapp")
+
+def read_json(path, default=None):
+    if not path.exists():
+        return default
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+    temp.replace(path)
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
+
+@contextmanager
+def run_lock():
+    path = ROOT / "state" / "run.lock"
+    path.parent.mkdir(exist_ok=True)
+    stream = path.open("a+b")
+    stream.seek(0, 2)
+    if stream.tell() == 0:
+        stream.write(b"0")
+        stream.flush()
+    stream.seek(0)
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        stream.close()
+        raise RuntimeError("Another review-pack run is active.") from None
+    try:
+        yield
+    finally:
+        stream.close()  # OS releases the lock even if the process crashes.
+
+def local_start(row):
+    return datetime.fromisoformat(row["start_eastern"]).replace(tzinfo=ZoneInfo("America/New_York"))
+
+def batch_copy(row, approval, day, demo):
+    start = local_start(row)
+    india = start.astimezone(ZoneInfo("Asia/Kolkata"))
+    et = start.strftime("%d %b %Y, %I:%M %p %Z")
+    ist = india.strftime("%d %b %Y, %I:%M %p IST")
+    price = f"USD {row['price_usd']:,.0f} / INR {row['price_inr']:,.0f}"
+    schedule = approval.get("schedule_text") or "Sample only: current timetable needs confirmation."
+    credential = approval.get("approved_credential_text") or (
+        "Level 1 programme completion does not itself award the individual ICF ACC credential.")
+    url = approval.get("registration_url") or "https://adhigamavenue.com/"
+    hooks = {
+        1: "Could coach education be your next professional learning step?",
+        3: "Explore the learning experience before choosing your coach education programme.",
+        5: "Does the next Level 1 batch fit your schedule?",
+    }
+    hook = hooks.get(day.weekday(), hooks[1])
+    facts = f"{row['program_name']}\nStarts: {et}\nIndia: {ist}\n{schedule}\nCurrent fee: {price}"
+    captions = {
+        "linkedin": f"{hook}\n\nProfessionals bring different backgrounds to their coaching journey. Explore the curriculum and ask how the learning fits your goals.\n\n{facts}\n\n{credential}\n\nProgramme details: {url}",
+        "instagram": f"{hook}\n\n{facts}\n\n{credential}\n\nDM LEVEL1 for programme details. Programme page: {url}",
+        "facebook": f"{hook}\n\n{facts}\n\nReview the curriculum, participation requirements and fee inclusions before enrolling.\n\n{credential}\n\nDetails: {url}",
+        "whatsapp": f"Adhigam Avenue | Level 1 programme\n\n{facts}\n\n{credential}\n\nDetails and enquiries: {url}",
+    }
+    if demo:
+        captions = {k: "DEMO — DO NOT POST; SAMPLE DATA ONLY\n\n" + v for k, v in captions.items()}
+    pack = {
+        "kind": "batch", "demo": demo, "title": "Your next step in coaching",
+        "subtitle": "Explore ICF Level 1 coach education",
+        "facts": [et, ist, price],
+        "cta": "Explore the programme and ask about fit.",
+        "source_credit": "Programme details at adhigamavenue.com",
+        "review_label": "DEMO — NOT FOR POSTING" if demo else "",
+        "video_scenes": [
+            {"text": hook, "duration": 7},
+            {"text": "Explore the curriculum and decide how it fits your goals.", "duration": 7},
+            {"text": f"Starts {et}\nIndia: {ist}", "duration": 8},
+            {"text": "View programme details. Level 1 completion does not itself award ACC.", "duration": 8},
+        ],
+    }
+    return pack, captions
+
+def news_copy(story, demo):
+    report = f"{story['summary']}\n\nSource: {story['publisher']}, {story['published_at']}\n{story['url']}"
+    captions = {
+        "linkedin": f"{story['title']}\n\n{report}\n\nAdhigam Avenue's reflection: {story['why_it_matters']}\n\n{story['question']}",
+        "instagram": f"{story['title']}\n\n{story['summary']}\n\n{story['question']}\n\nSource: {story['publisher']}, {story['published_at']}. Add the original link to the accompanying Story: {story['url']}",
+        "facebook": f"{story['title']}\n\n{report}\n\nA question from Adhigam Avenue: {story['question']}",
+        "whatsapp": f"Coaching {story['kind']}\n\n{story['summary']}\n\n{story['question']}\n\n{story['publisher']} | {story['published_at']}\n{story['url']}",
+    }
+    if demo:
+        captions = {k: "DEMO — DO NOT POST; SAMPLE STORY\n\n" + v for k, v in captions.items()}
+    pack = {
+        "kind": "news", "demo": demo, "title": story["title"],
+        "subtitle": "Coaching industry update" if story["kind"] == "news" else "Research insight",
+        "facts": [story["summary"], story["question"]],
+        "cta": "Read the original source and share your perspective.",
+        "source_credit": f"{story['publisher']} | {story['published_at']}",
+        "review_label": "DEMO — NOT FOR POSTING" if demo else "",
+        "video_scenes": [
+            {"text": story["title"], "duration": 6},
+            {"text": story["summary"], "duration": 9},
+            {"text": story["why_it_matters"], "duration": 9},
+            {"text": story["question"], "duration": 6},
+        ],
+    }
+    return pack, captions
+
+def batch_review(rows, approvals, now, demo=False):
+    reviews, pending = [], {}
+    for row in rows:
+        key = str(row["event_id"])
+        errors = validate_batch(row, approvals.get(key, {}), now)
+        reviews.append({"source": row, "source_fingerprint": batch_fingerprint(row), "blocking_reasons": errors})
+        pending[key] = {
+            "mapping_verified": False, "registration_open": False,
+            "registration_url": "", "schedule_text": "", "approved_credential_text": "",
+            "source_fingerprint": batch_fingerprint(row),
+        }
+    state_dir = ROOT / "state" / "demo" if demo else ROOT / "state"
+    write_json(state_dir / "latest-batch-review.json", reviews)
+    write_json(state_dir / "batch-approvals.pending.json", pending)
+    return reviews
+
+def save_pack(folder, pack, captions, inputs, config, args):
+    folder.mkdir(parents=True, exist_ok=False)
+    write_json(folder / "verified-inputs.json", inputs)
+    write_json(folder / "creative-brief.json", pack)
+    for platform, caption in captions.items():
+        (folder / (platform + ".txt")).write_text(caption + "\n", encoding="utf-8")
+    script = "\n\n".join(f"{i+1}. ({s['duration']} seconds) {s['text']}" for i, s in enumerate(pack["video_scenes"]))
+    (folder / "video-script.txt").write_text(script + "\n\nThe generated reel uses the logo-opening audio followed by silent text scenes when the opening is installed. Record a trainer if desired and check captions against actual recorded audio.\n", encoding="utf-8")
+    prompt = ("Create original background art for the Adhigam Avenue visual system about " +
+              pack["title"] + ". Use deep teal, warm ivory, muted sage and restrained gold; "
+              "use a premium editorial composition. No text, logos, certificates, fake trainers "
+              "or testimonials. The local template adds the supplied logo and exact facts.")
+    (folder / "image-prompt.txt").write_text(prompt + "\n", encoding="utf-8")
+    media = {"images": [], "video": {"status": "not_requested"}, "warnings": []}
+    if not args.no_media and config.get("media", {}).get("enabled", True):
+        from media import render_media
+        media = render_media(pack, folder / "media", config,
+                             make_video=args.video or config.get("media", {}).get("video", False)
+                             or pack.get("weekday") in config.get("media", {}).get("video_days", []))
+    write_json(folder / "media-status.json", media)
+    review = (
+        "# Manual review before posting\n\n"
+        "- This is a DEMO and must not be posted.\n" if pack["demo"] else "# Manual review before posting\n\n")
+    review += (
+        "- Read the original news source and verify dates, claims and interpretation.\n"
+        "- For a batch, recheck current registration status, timetable, prices and destination URL.\n"
+        "- Distinguish Level 1 programme completion from the individual ACC credential.\n"
+        "- Read every platform caption and preview the full graphic/video.\n"
+        "- Check media-status.json for the audio and opening details; the generated MP4 is not a trainer recording.\n"
+        "- Post manually. Then record the post URLs in posted-links.txt.\n"
+        "- If facts changed, rerun; changed batch facts require updating the approval fingerprint.\n")
+    (folder / "REVIEW.md").write_text(review, encoding="utf-8")
+    (folder / "posted-links.txt").write_text("LinkedIn:\nInstagram:\nFacebook:\nWhatsApp:\n", encoding="utf-8")
+    sections = "".join("<h2>" + p.title() + "</h2><pre>" + html.escape(captions[p]) + "</pre>" for p in PLATFORMS)
+    previews = []
+    for filename, label in (("feed.png", "Feed post"), ("story.png", "Story / reel cover")):
+        if (folder / "media" / filename).exists():
+            previews.append(f'<figure><img src="media/{filename}" alt="{label}"><figcaption>{label}</figcaption></figure>')
+    video_block = ('<h2>Branded reel</h2><video controls preload="metadata" src="media/slideshow.mp4"></video>'
+                   if (folder / "media" / "slideshow.mp4").exists() else "")
+    image_block = '<div class="media">' + ''.join(previews) + '</div>' + video_block
+    page = ('<!doctype html><meta charset="utf-8"><title>Adhigam review pack</title>'
+            '<style>body{max-width:1100px;margin:40px auto;padding:24px;background:#f7f2e8;color:#123f3b;font:18px system-ui}'
+            'pre{white-space:pre-wrap;background:#fffdf8;padding:24px;line-height:1.6;border-left:5px solid #d2a64a}'
+            '.media{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}figure{margin:0}img{max-width:390px;max-height:690px}'
+            'figcaption{margin:8px 0 20px;font-weight:700}video{width:390px;max-height:690px;background:#071a20}h1{font:700 44px Georgia,serif}'
+            'h2{margin-top:38px}</style><h1>Daily review pack</h1><p>Manual review required. No posts have been sent.</p>'
+            + image_block + sections)
+    (folder / "preview.html").write_text(page, encoding="utf-8")
+    return media
+
+def run(args):
+    config_path = Path(args.config).resolve() if args.config else ROOT / "config.json"
+    if not config_path.exists() and args.mode == "demo":
+        config_path = ROOT / "config.example.json"
+    config = read_json(config_path)
+    if not isinstance(config, dict):
+        raise RuntimeError("config.json is missing. Run setup.ps1 and edit its SQL username.")
+    try:
+        campaign_zone = ZoneInfo(config.get("timezone", "Asia/Kolkata"))
+    except ZoneInfoNotFoundError:
+        raise RuntimeError("Timezone database missing. Run setup.ps1 to install tzdata.") from None
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(campaign_zone).date()
+    if args.date:
+        if args.mode != "demo":
+            raise RuntimeError("--date is only available in demo mode.")
+        today = date.fromisoformat(args.date)
+        now = datetime.combine(today, datetime.min.time(), tzinfo=campaign_zone)
+    kind = args.kind if args.kind != "auto" else ("news" if today.weekday() in TOPICS else "batch")
+    demo = args.mode == "demo"
+    state_path = ROOT / "state" / ("demo-history.json" if demo else "history.json")
+    history = read_json(state_path, {"slots": {}, "used_urls": [], "batch_ids": []})
+    slot = f"{today.isoformat()}:{kind}"
+    previous = history["slots"].get(slot)
+    if previous and not (Path(previous["folder"]) / "manifest.json").exists():
+        previous = None
+    # No extra search bill or a second story on an ordinary rerun.
+    if kind == "news" and previous and not args.refresh and not args.check_only:
+        print("OK: Existing review pack: " + previous["folder"])
+        return 0
+    approvals = read_json(ROOT / "batch-approvals.json", {})
+    if kind == "batch" or args.check_only:
+        rows = read_json(ROOT / "sample" / "batches.json", []) if demo else fetch_batches(config)
+        reviews = batch_review(rows, approvals, now, demo)
+        if previous and not demo and kind == "batch":
+            current_review = next((r for r in reviews if r["source"]["event_id"] == previous.get("event_id")), None)
+            old_inputs = read_json(Path(previous["folder"]) / "verified-inputs.json", {})
+            changed = current_review is None or bool(current_review["blocking_reasons"])
+            if current_review:
+                changed = changed or batch_fingerprint(current_review["source"]) != batch_fingerprint(old_inputs.get("batch", {}))
+                changed = changed or approvals.get(str(current_review["source"]["event_id"]), {}) != old_inputs.get("marketing", {})
+            if changed:
+                old_manifest_path = Path(previous["folder"]) / "manifest.json"
+                old_manifest = read_json(old_manifest_path, {})
+                old_manifest.update(status="stale_do_not_post", publish_approved=False)
+                write_json(old_manifest_path, old_manifest)
+                previous = None
+        if args.check_only:
+            print(f"OK: Read {len(rows)} batch records. Review state/latest-batch-review.json.")
+            print("INFO: Fill approved entries in batch-approvals.json using state/batch-approvals.pending.json.")
+            return 0
+        if demo:
+            row = next((r for r in rows if r["event_id"] == 9), rows[0])
+            approval = {"registration_url": "https://adhigamavenue.com/"}
+        else:
+            eligible = [r["source"] for r in reviews if not r["blocking_reasons"]
+                        and local_start(r["source"]) < now + timedelta(days=60)]
+            if not eligible:
+                print("WARN: No eligible approved batch. Review state/latest-batch-review.json; no promotion was generated.")
+                return 2
+            eligible.sort(key=lambda r: (history["batch_ids"][-3:].count(r["event_id"]), local_start(r)))
+            if previous and not args.refresh:
+                old = next((r for r in eligible if r["event_id"] == previous.get("event_id")), None)
+                if old is not None:
+                    eligible = [old] + [r for r in eligible if r is not old]
+            row = eligible[0]
+            approval = approvals[str(row["event_id"])]
+        inputs = {"batch": row, "marketing": approval, "demo": demo, "retrieved_at": now.isoformat()}
+        input_key = fingerprint({"batch": row, "marketing": approval, "kind": kind})
+        pack, captions = batch_copy(row, approval, today, demo)
+    else:
+        if demo:
+            candidates = read_json(ROOT / "sample" / "news.json", [])
+            evidence = {"demo": True, "human_verification_required": True}
+            story = candidates[0]
+        elif previous and args.refresh:
+            prior_inputs = read_json(Path(previous["folder"]) / "verified-inputs.json", {})
+            prior_story = prior_inputs.get("story") if isinstance(prior_inputs, dict) else None
+            candidates = [prior_story] if isinstance(prior_story, dict) else []
+            evidence = {"method": "refreshed previously verified input",
+                        "previous_pack": previous["folder"],
+                        "human_verification_required": True}
+            # A refresh is for layout/configuration changes. Reuse the verified source
+            # without a second API call and without defeating cross-day deduplication.
+            story = select_story(candidates, config, today, ())
+            if story is None:
+                print("WARN: Previous news input is no longer eligible. Add a verified item to news-inbox.json; no news invented.")
+                return 2
+        else:
+            if args.no_ai or not config.get("ai", {}).get("enabled", False):
+                candidates = read_json(ROOT / "news-inbox.json", [])
+                evidence = {"method": "manually maintained inbox", "human_verification_required": True}
+            else:
+                candidates, evidence = research(config, today, TOPICS.get(today.weekday(), "professional coaching"), history["used_urls"])
+            story = select_story(candidates, config, today, history["used_urls"])
+        if story is None:
+            print("WARN: No qualifying unused news source. Add a verified item to news-inbox.json or retry research; no news invented.")
+            return 2
+        inputs = {"story": story, "research": evidence, "demo": demo, "retrieved_at": now.isoformat()}
+        input_key = fingerprint(story)
+        pack, captions = news_copy(story, demo)
+    pack["weekday"] = today.weekday()
+    if today.weekday() in (2, 5):
+        if kind == "news":
+            pack["carousel_slides"] = [
+                {"title": story["title"], "facts": [story["summary"]]},
+                {"title": "Why this matters", "facts": [story["why_it_matters"]]},
+                {"title": "A question to consider", "facts": [story["question"]]},
+                {"title": "Read the original source", "facts": [story["publisher"], story["published_at"], "Full source link in the caption."]}]
+        else:
+            pack["carousel_slides"] = [
+                {"title": pack["title"], "facts": ["Explore the curriculum and decide how it fits your goals."]},
+                {"title": "Check the schedule", "facts": pack["facts"][:2]},
+                {"title": "Review the fee", "facts": [pack["facts"][2], "Check inclusions on the programme page."]},
+                {"title": "Understand the pathway", "facts": ["Level 1 completion does not itself award the individual ACC credential."]}]
+    if previous and previous.get("input_key") == input_key and not args.refresh:
+        print("OK: Existing review pack: " + previous["folder"])
+        return 0
+    day_folder = ROOT / "packs" / args.mode / today.isoformat()
+    day_folder.mkdir(parents=True, exist_ok=True)
+    version = 1
+    while (day_folder / f"{kind}-v{version:02d}").exists():
+        version += 1
+    folder = day_folder / f"{kind}-v{version:02d}"
+    media = save_pack(folder, pack, captions, inputs, config, args)
+    manifest = {"status": "draft_created", "publish_approved": False, "mode": args.mode,
+                "date": today.isoformat(), "kind": kind, "input_key": input_key,
+                "created_at": datetime.now(timezone.utc).isoformat(), "media": media}
+    write_json(folder / "manifest.json", manifest)
+    history["slots"][slot] = {"folder": str(folder), "input_key": input_key,
+                              "event_id": inputs.get("batch", {}).get("event_id")}
+    if kind == "news" and not demo:
+        history["used_urls"] = (history["used_urls"] + [story["url"]])[-120:]
+    if kind == "batch":
+        history["batch_ids"] = (history["batch_ids"] + [row["event_id"]])[-30:]
+    write_json(state_path, history)
+    print("OK: Review pack created: " + str(folder))
+    for warning in media.get("warnings", []):
+        print("WARN: " + warning)
+    return 0
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("demo", "live"), default="demo")
+    parser.add_argument("--config")
+    parser.add_argument("--date", help="Demo date YYYY-MM-DD")
+    parser.add_argument("--kind", choices=("auto", "news", "batch"), default="auto")
+    parser.add_argument("--check-only", action="store_true")
+    parser.add_argument("--no-ai", action="store_true")
+    parser.add_argument("--no-media", action="store_true")
+    parser.add_argument("--video", action="store_true")
+    parser.add_argument("--refresh", action="store_true", help="Create a new version; never overwrite reviewer edits")
+    args = parser.parse_args()
+    try:
+        with run_lock():
+            return run(args)
+    except (BatchDataError, NewsError, RuntimeError, ZoneInfoNotFoundError) as exc:
+        print("ERROR: " + str(exc))
+        return 1
+    except Exception:
+        print("ERROR: Could not finish the review pack. Check JSON configuration, dependencies and output permissions.")
+        return 1
+
+if __name__ == "__main__":
+    sys.exit(main())

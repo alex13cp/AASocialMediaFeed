@@ -1,0 +1,33 @@
+# Verification — 29 October 2026
+
+- 25 offline unit/integration tests passed under bundled Python 3.12 with Pillow and tzdata.
+- Four PowerShell scripts passed syntax parsing.
+- Batch demo generated four captions, feed/story PNGs and a 30-second 1080x1920 H.264 silent MP4. ffprobe confirmed its dimensions, codec and duration.
+- News demo generated four captions and four carousel images. Rendered images were visually checked.
+- Database adapter was tested with a fake driver; no hosted SQL login was attempted.
+- OpenAI code follows official Responses/web-search documentation but was not called with a live API key.
+- Dependency installation, secret entry, actual task registration and signed-out execution remain local setup steps.
+- Graphics use the user-supplied Adhigam Avenue tree emblem on every format, with the warm editorial and cinematic teal/gold system derived from the approved Canva references.
+
+## Launcher correction — 29 October 2026
+
+- Fixed a runtime failure: `run-daily.ps1` used `$Refresh` without declaring its switch under strict mode. The original syntax-only check did not detect this.
+- Five new Windows PowerShell 5.1 integration tests passed using the actual wrapper, an offline Python stub and dummy DPAPI-encrypted secrets. They cover ordinary startup, all switches including `-Refresh`, child exit-code propagation, safe stage errors and secret redaction in output/logs.
+- Added distinct safe messages for unreadable secrets, decryption, launch preparation, Python startup and process monitoring. Raw exception text and stderr remain withheld.
+- To update an installed kit, replace only `run-daily.ps1`; keep your existing configuration, encrypted secrets and approvals. Live SQL/API operation was not rechecked by these offline tests.
+
+## Pending batch inputs — 29 October 2026
+
+- Exit code 2 now reports awaiting reviewed inputs, instead of calling that condition a generator failure. Five offline launcher tests passed after this change.
+- The installed kit had an empty batch-approvals.json. Separate reviewed entries were prepared for events 9 and 34 using the saved live SQL review, the public Level 1 schedule and owner-confirmed time/price conventions. Both pass all batch eligibility checks against that snapshot.
+- These entries authorize draft preparation only. The template ZIP retains an empty approvals file; current reviewed entries are supplied separately and must match the source fingerprint.
+
+## API limit diagnostics — 30 October 2026
+
+- Replaced the ambiguous HTTP 429 message with safe distinctions for known credit, spending, usage and temporary rate-limit errors. Unknown codes remain explicitly unidentified. No raw error message or credential is logged.
+- Disabled automatic SDK retries; a billing rejection is not automatically repeated. Nine offline fake-SDK tests passed.
+- Generated the 30 October news preview from a verified ICF research item using -NoAi logic. Four captions, feed/story PNGs and a silent 30-second MP4 were created without a SQL or OpenAI API call.
+- The old generic error does not establish the actual account-level cause. No API account balance, billing setting or spending limit was inspected or changed. See API-LIMIT-HELP.md.
+
+- End-to-end installed runner verification on 30 October: run-daily.ps1 -NoAi completed with exit code 0 in E:/adhigam-windows-setup-kit/windows-setup-kit. The live/news-v01 pack contains four captions, PNGs and a ready 30-second silent MP4; no media warnings, and publish_approved remains false. API-account access remains unresolved and was not retried.
+- Media redesign verification on 30 October: the official 500px transparent tree emblem was bundled and rendered into news, batch, story and reel frames. Both 1080×1350 and 1080×1920 samples were visually inspected. A 30-second H.264 reel was checked at 1080×1920/24 fps, long-scene crowding was corrected, and all 40 automated tests passed.

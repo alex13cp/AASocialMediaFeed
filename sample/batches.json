@@ -1,0 +1,38 @@
+[
+  {
+    "event_id": 9,
+    "batch_id": 15,
+    "program_name": "International Coaching Federation (ICF) Level 1 - ACC Program",
+    "start_eastern": "2026-11-22T04:00:00",
+    "end_eastern": "2027-02-28T06:30:00",
+    "timezone": "America/New_York",
+    "price_usd": 1350,
+    "price_inr": 135499,
+    "reference_price_usd": 1999,
+    "reference_price_inr": 199999,
+    "mode": "Online",
+    "event_active": true,
+    "lms_status": "Active",
+    "course_active": true,
+    "event_status": "$1350 Early Price – First Few Seats Only",
+    "mapping_match_count": 1
+  },
+  {
+    "event_id": 34,
+    "batch_id": 18,
+    "program_name": "International Coaching Federation (ICF) Level 1 - ACC Program",
+    "start_eastern": "2026-11-29T08:00:00",
+    "end_eastern": "2027-03-07T10:30:00",
+    "timezone": "America/New_York",
+    "price_usd": 1350,
+    "price_inr": 135499,
+    "reference_price_usd": 1999,
+    "reference_price_inr": 199999,
+    "mode": "Online",
+    "event_active": true,
+    "lms_status": "Active",
+    "course_active": true,
+    "event_status": "$1350 Early Price – First Few Seats Only",
+    "mapping_match_count": 1
+  }
+]

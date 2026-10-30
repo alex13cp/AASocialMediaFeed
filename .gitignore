@@ -1,0 +1,9 @@
+.venv/
+config.json
+secrets.local.json
+packs/
+state/
+logs/
+__pycache__/
+*.tmp
+secrets.*.tmp
