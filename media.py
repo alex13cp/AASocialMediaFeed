@@ -28,6 +28,10 @@ DEFAULTS = {
 }
 
 
+class MediaFactError(RuntimeError):
+    """A required fact (date, price, contact, credential) did not fit its artwork box."""
+
+
 def _font(size, config, role="body"):
     from PIL import ImageFont
     configured = {
@@ -74,7 +78,8 @@ def _wrap(draw, text, font, width):
 
 
 def _block(draw, text, box, color, brand, warnings, max_size=56, min_size=24,
-           role="body", spacing=10, align="left", stroke_width=0, stroke_fill=None):
+           role="body", spacing=10, align="left", stroke_width=0, stroke_fill=None,
+           required=False):
     if not text:
         return
     x, y, width, height = box
@@ -99,6 +104,9 @@ def _block(draw, text, box, color, brand, warnings, max_size=56, min_size=24,
             if bounds[3] - bounds[1] <= height:
                 break
             lines.pop()
+    if shortened and required:
+        # A cut-off price, date or contact line would be a wrong fact, not a style issue.
+        raise MediaFactError(f"Required fact did not fit the artwork: {str(text)[:80]!r}.")
     if shortened:
         warnings.append("Text was shortened to fit; review the exported artwork.")
     text_width = bounds[2] - bounds[0]
@@ -214,13 +222,13 @@ def _contact_footer(image, draw, brand, colors, warnings, dark=False):
     phone_us = brand.get("phone_us") or "+1-(571) 578-7791"
     phone_india = brand.get("phone_india") or "+91-9022725030"
     _block(draw, website.upper(), (62, y + 16, 455, 30), text, brand, warnings,
-           22, 17, "headline", spacing=3)
+           22, 17, "headline", spacing=3, required=True)
     _block(draw, email, (550, y + 16, 467, 30), text, brand, warnings,
-           22, 16, "body", spacing=3, align="right")
+           22, 16, "body", spacing=3, align="right", required=True)
     _block(draw, "USA " + phone_us, (62, y + 54, 455, 30), text, brand, warnings,
-           21, 16, "body", spacing=3)
+           21, 16, "body", spacing=3, required=True)
     _block(draw, "India " + phone_india, (550, y + 54, 467, 30), text, brand, warnings,
-           21, 16, "body", spacing=3, align="right")
+           21, 16, "body", spacing=3, align="right", required=True)
     return y
 
 
@@ -276,9 +284,8 @@ def _render_news(pack, path, height, brand, colors, warnings):
 
     content_top = title_y + title_h + 30
     content_bottom = footer_y - 150
-    facts = [str(item) for item in pack.get("facts", []) if item]
-    summary = facts[0] if facts else pack.get("subtitle", "")
-    question = facts[1] if len(facts) > 1 else pack.get("cta", "")
+    summary = str(pack.get("summary") or pack.get("subtitle", ""))
+    question = str(pack.get("question") or pack.get("cta", ""))
     summary_h = max(190, int((content_bottom - content_top) * 0.55))
     draw.rounded_rectangle((70, content_top, 1010, content_top + summary_h), radius=28,
                            fill=colors["paper"], outline=colors["sage"], width=2)
@@ -327,8 +334,8 @@ def _render_batch(pack, path, height, brand, colors, warnings):
     body_top = _header(image, draw, brand, colors, warnings, dark=True)
     footer_y = _contact_footer(image, draw, brand, colors, warnings, dark=True)
 
-    _block(draw, "ICF LEVEL 1 • UPCOMING COHORT", (68, body_top, 610, 38), colors["gold"],
-           brand, warnings, 24, 17, "headline", spacing=3)
+    _block(draw, str(pack.get("eyebrow") or "UPCOMING COHORT").upper(), (68, body_top, 610, 38),
+           colors["gold"], brand, warnings, 24, 17, "headline", spacing=3)
     title_h = 330 if height > 1500 else 250
     _block(draw, pack.get("title", ""), (68, body_top + 62, 650, title_h), colors["white"],
            brand, warnings, 84 if height > 1500 else 72, 34, "headline", spacing=9,
@@ -336,22 +343,23 @@ def _render_batch(pack, path, height, brand, colors, warnings):
     _block(draw, pack.get("subtitle", ""), (70, body_top + title_h + 78, 670, 100),
            colors["sage"], brand, warnings, 35, 22, "serif", spacing=8)
 
-    facts = [str(item) for item in pack.get("facts", []) if item][:3]
+    # Each card carries its own label, so a value can never sit under the wrong heading.
+    cards = [card for card in pack.get("fact_cards") or []
+             if isinstance(card, dict) and card.get("value")][:3]
     cards_top = max(body_top + title_h + 205, int(height * 0.57))
     card_gap = 18
-    card_w = (940 - card_gap * 2) // 3
+    card_w = (940 - card_gap * (max(len(cards), 1) - 1)) // max(len(cards), 1)
     card_h = 164 if height > 1500 else 142
-    labels = ("EASTERN TIME", "INDIA TIME", "CURRENT FEE")
-    for index in range(3):
+    for index, card in enumerate(cards):
         x = 70 + index * (card_w + card_gap)
-        value = facts[index] if index < len(facts) else "Confirm details"
         draw.rounded_rectangle((x, cards_top, x + card_w, cards_top + card_h), radius=20,
                                fill=(13, 52, 52), outline=colors["sage"], width=2)
         draw.rectangle((x, cards_top, x + card_w, cards_top + 7), fill=colors["gold"])
-        _block(draw, labels[index], (x + 18, cards_top + 24, card_w - 36, 28), colors["gold"],
-               brand, warnings, 17, 13, "headline", spacing=2, align="center")
-        _block(draw, value, (x + 18, cards_top + 64, card_w - 36, card_h - 79), colors["white"],
-               brand, warnings, 25, 16, "body", spacing=6, align="center")
+        _block(draw, str(card.get("label", "")).upper(), (x + 18, cards_top + 24, card_w - 36, 28),
+               colors["gold"], brand, warnings, 17, 13, "headline", spacing=2, align="center")
+        _block(draw, str(card["value"]), (x + 18, cards_top + 64, card_w - 36, card_h - 79),
+               colors["white"], brand, warnings, 25, 16, "body", spacing=6, align="center",
+               required=True)
 
     cta_bottom = footer_y - 34
     desired_cta_h = 138 if height > 1500 else 126
@@ -388,7 +396,7 @@ def _render_video_scene(pack, scene, path, index, total, brand, colors, warnings
     text_top = top + 205
     _block(draw, scene.get("text", ""), (78, text_top, 924, 720), ink, brand, warnings,
            74, 28, "serif" if pack.get("kind") == "news" else "headline", spacing=14,
-           align="center")
+           align="center", required=bool(scene.get("fact")))
     draw.line((170, 1240, 910, 1240), fill=colors["gold"], width=4)
     note = ("READ • REFLECT • RESPOND" if pack.get("kind") == "news"
             else "LEARN • PRACTISE • GROW")
@@ -503,6 +511,9 @@ def render_media(pack: dict, out_dir: Path, config: dict, make_video: bool = Fal
             result["video"].update(kind="adhigam_branded_reel", audio=True,
                                    duration_seconds=total + 10, logo_opening_seconds=10,
                                    audio_note="Original logo-opening audio; remaining scenes are silent.")
+    except MediaFactError as exc:
+        target.unlink(missing_ok=True)
+        result["warnings"].append("Video pending: " + str(exc))
     except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         target.unlink(missing_ok=True)
         result["warnings"].append(

@@ -7,6 +7,16 @@
     "database": "db_acdd48_adhigamavenue",
     "username": ""
   },
+  "batch": {
+    "lms_course_id": 2,
+    "public_course_ids": [
+      1004,
+      1022
+    ],
+    "expected_start_eastern": {
+      "34": "2026-11-29T09:00:00"
+    }
+  },
   "ai": {
     "enabled": true,
     "model": "gpt-6-astra",

@@ -25,8 +25,13 @@ PRICE_FIELDS = (
 )
 DATE_FIELDS = ("start_eastern", "end_eastern")
 EASTERN_ZONE = "America/New_York"
+DEFAULT_LMS_COURSE_ID = 2
+DEFAULT_PUBLIC_COURSE_IDS = (1004, 1022)
+# Applies only when config.json predates its "batch" section, so older installs
+# keep the user-confirmed event 34 guard. New installs set it in config.json.
+LEGACY_EXPECTED_STARTS = {"34": "2026-11-29T09:00:00"}
 
-# Parameters: mapped LMS course ID, public website course IDs.
+# Parameters: mapped LMS course ID, public website course IDs (one ? each).
 # The binary comparison plus length test rejects casing/padding variations.
 # LEFT JOIN retains unmapped events so the reviewer sees why they are blocked.
 BATCH_SELECT = """
@@ -56,13 +61,40 @@ LEFT JOIN dbo.LmsBatches AS b
     AND DATALENGTH(e.PaymentCode) =
         DATALENGTH(CONCAT(N'STRIPE:', b.CourseId, N':', b.Id))
 LEFT JOIN dbo.LmsCourses AS lc ON lc.Id = b.CourseId
-WHERE e.CourseId IN (?, ?)
+WHERE e.CourseId IN ({public_course_placeholders})
 ORDER BY e.StartDate, e.Id;
 """
 
 
 class BatchDataError(RuntimeError):
     """A sanitized input/configuration/connection failure."""
+
+
+def _positive_id(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def batch_settings(config: dict) -> tuple[int, tuple[int, ...], dict[str, str]]:
+    """Return the LMS course ID, public course IDs and expected Eastern starts.
+
+    These are reviewed business facts kept in config.json, not code.
+    """
+    batch = config.get("batch") if isinstance(config, dict) else None
+    if batch is None:
+        return DEFAULT_LMS_COURSE_ID, DEFAULT_PUBLIC_COURSE_IDS, dict(LEGACY_EXPECTED_STARTS)
+    if not isinstance(batch, dict):
+        raise BatchDataError("config.json batch section must be an object.")
+    lms_course_id = batch.get("lms_course_id", DEFAULT_LMS_COURSE_ID)
+    public_ids = batch.get("public_course_ids", list(DEFAULT_PUBLIC_COURSE_IDS))
+    if (not _positive_id(lms_course_id) or not isinstance(public_ids, list)
+            or not 1 <= len(public_ids) <= 20 or not all(_positive_id(v) for v in public_ids)):
+        raise BatchDataError("config.json batch course IDs must be positive whole numbers.")
+    expected = batch.get("expected_start_eastern", {})
+    if not isinstance(expected, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in expected.items()):
+        raise BatchDataError(
+            "config.json batch expected_start_eastern must map event IDs to Eastern ISO datetimes.")
+    return lms_course_id, tuple(public_ids), dict(expected)
 
 
 def _iso_local(value):
@@ -102,6 +134,7 @@ def fetch_batches(config: dict) -> list[dict]:
         for key in required
     ):
         raise BatchDataError("SQL configuration requires server, database and username.")
+    lms_course_id, public_ids, _ = batch_settings(config)
     password = os.environ.get("ADHIGAM_SQL_PASSWORD")
     if not password:
         raise BatchDataError("Set ADHIGAM_SQL_PASSWORD for the scheduled task account.")
@@ -123,7 +156,9 @@ def fetch_batches(config: dict) -> list[dict]:
             timeout=30,
         )
         cursor = connection.cursor()
-        cursor.execute(BATCH_SELECT, (2, 1004, 1022))
+        query = BATCH_SELECT.replace(
+            "{public_course_placeholders}", ", ".join("?" for _ in public_ids))
+        cursor.execute(query, (lms_course_id, *public_ids))
         columns = [str(column[0]).lower() for column in cursor.description]
         result = []
         for values in cursor.fetchall():
@@ -218,12 +253,15 @@ def _price(value):
     return result if result.is_finite() and result >= 0 else None
 
 
-def validate_batch(row: dict, marketing: dict, now: datetime) -> list[str]:
+def validate_batch(row: dict, marketing: dict, now: datetime,
+                   expected_start: str | None = None) -> list[str]:
     """Return all blocking reasons for one row and its event-specific approval.
 
     marketing is the approval entry for this event, not the entire approval map.
     Approval fields must be explicitly completed by a reviewer. The adapter never
     grants approvals, updates SQL records or overrides a stale source timestamp.
+    expected_start is a reviewed Eastern ISO start from config.json; a source
+    that differs from it is blocked as stale.
     """
     if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now must be an aware datetime.")
@@ -258,12 +296,16 @@ def validate_batch(row: dict, marketing: dict, now: datetime) -> list[str]:
         errors.append("Event start must be in the future.")
     if start is not None and end is not None and end.astimezone(timezone.utc) <= start.astimezone(timezone.utc):
         errors.append("Event end must be after the event start.")
-    if str(row.get("event_id")) == "34":
-        expected = datetime(2026, 11, 29, 9, 0)
-        if start is None or start.replace(tzinfo=None) != expected:
+    if expected_start is not None:
+        try:
+            expected = datetime.fromisoformat(expected_start)
+        except (TypeError, ValueError):
+            expected = None
+            errors.append("Configured expected_start_eastern is not a valid ISO datetime.")
+        if expected is not None and (start is None or start.replace(tzinfo=None) != expected):
             errors.append(
-                "Event 34 source is stale: the approved start is "
-                "2026-11-29 09:00 America/New_York. Refresh/correct the source."
+                f"Event {row.get('event_id')} source is stale: the approved start is "
+                f"{expected.strftime('%Y-%m-%d %H:%M')} America/New_York. Refresh/correct the source."
             )
 
     for current_key, reference_key in (

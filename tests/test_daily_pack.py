@@ -8,6 +8,7 @@ from unittest.mock import patch
 from argparse import Namespace
 import daily_pack as app
 from batch_data import batch_fingerprint
+from media import MediaFactError
 from news import allowed_url, select_story
 
 KIT=Path(__file__).resolve().parents[1]
@@ -70,6 +71,43 @@ class PackTests(unittest.TestCase):
 
     def test_weekly_news_days(self):
         self.assertEqual(set(app.TOPICS),{0,2,4,6})
+
+    def test_accreditation_wording_comes_from_approval(self):
+        row=json.loads((self.root/"sample"/"batches.json").read_text())[0]
+        pack,_=app.batch_copy(row,{},date(2026,11,3),False)
+        self.assertNotIn("ICF",pack["eyebrow"]+pack["subtitle"])
+        approval={"eyebrow_text":"ICF Level 1 • Upcoming cohort","subtitle_text":"Approved subtitle",
+                  "approved_credential_text":"Approved credential wording."}
+        pack,captions=app.batch_copy(row,approval,date(2026,11,3),False)
+        self.assertEqual((pack["eyebrow"],pack["subtitle"]),("ICF Level 1 • Upcoming cohort","Approved subtitle"))
+        self.assertIn("Approved credential wording.",pack["video_scenes"][-1]["text"])
+        self.assertIn("Approved credential wording.",captions["linkedin"])
+
+    def test_carousel_cards_keep_their_own_labels(self):
+        row=json.loads((self.root/"sample"/"batches.json").read_text())[0]
+        approval={"approved_credential_text":"Approved credential wording."}
+        pack,_=app.batch_copy(row,approval,date(2026,10,31),False)  # Saturday
+        slides={slide["title"]:slide["fact_cards"] for slide in pack["carousel_slides"]}
+        self.assertEqual([c["label"] for c in slides["Review the fee"]],["CURRENT FEE","INCLUDES"])
+        self.assertEqual(slides["Review the fee"][0]["value"],"USD 1,350 / INR 135,499")
+        self.assertEqual([c["label"] for c in slides["Check the schedule"]],["EASTERN TIME","INDIA TIME"])
+        self.assertEqual(slides["Understand the pathway"][0]["value"],"Approved credential wording.")
+        self.assertNotIn("carousel_slides",app.batch_copy(row,approval,date(2026,11,3),False)[0])
+
+    def test_news_carousel_slides_override_main_question(self):
+        story=json.loads((self.root/"sample"/"news.json").read_text())[0]
+        pack,_=app.news_copy(story,date(2026,10,28),False)  # Wednesday
+        self.assertEqual(pack["summary"],story["summary"])
+        self.assertTrue(all(slide["question"]=="" for slide in pack["carousel_slides"]))
+        self.assertIn(story["publisher"],pack["carousel_slides"][-1]["summary"])
+
+    def test_truncated_fact_blocks_pack_without_recording_history(self):
+        with patch.object(app,"ROOT",self.root), patch.object(app,"save_pack",side_effect=MediaFactError("Required fact did not fit.")):
+            self.assertEqual(app.run(self.args),1)
+        manifest=json.loads(next((self.root/"packs").rglob("manifest.json")).read_text())
+        self.assertEqual(manifest["status"],"blocked_do_not_post")
+        self.assertFalse(manifest["publish_approved"])
+        self.assertFalse((self.root/"state"/"demo-history.json").exists())
 
     def test_news_refresh_reuses_verified_story_without_api_or_overwrite(self):
         story=json.loads((self.root/"sample"/"news.json").read_text())[0]

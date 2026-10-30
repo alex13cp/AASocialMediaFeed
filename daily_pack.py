@@ -9,7 +9,8 @@ from pathlib import Path
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from batch_data import fetch_batches, validate_batch, batch_fingerprint, BatchDataError
+from batch_data import fetch_batches, validate_batch, batch_fingerprint, batch_settings, BatchDataError
+from media import MediaFactError
 from news import research, select_story, NewsError
 
 ROOT = Path(__file__).resolve().parent
@@ -20,6 +21,7 @@ TOPICS = {
     6: "transactional analysis, neurolinguistic programming and coaching ethics",
 }
 PLATFORMS = ("linkedin", "instagram", "facebook", "whatsapp")
+CAROUSEL_DAYS = (2, 5)
 
 def read_json(path, default=None):
     if not path.exists():
@@ -73,6 +75,9 @@ def batch_copy(row, approval, day, demo):
     credential = approval.get("approved_credential_text") or (
         "Level 1 programme completion does not itself award the individual ICF ACC credential.")
     url = approval.get("registration_url") or "https://adhigamavenue.com/"
+    # Accreditation wording is a reviewed claim: it comes from the approval, never a hard-coded default.
+    eyebrow = approval.get("eyebrow_text") or "UPCOMING COHORT"
+    subtitle = approval.get("subtitle_text") or "Coach education for professionals"
     hooks = {
         1: "Could coach education be your next professional learning step?",
         3: "Explore the learning experience before choosing your coach education programme.",
@@ -88,23 +93,34 @@ def batch_copy(row, approval, day, demo):
     }
     if demo:
         captions = {k: "DEMO — DO NOT POST; SAMPLE DATA ONLY\n\n" + v for k, v in captions.items()}
+    schedule_cards = [{"label": "EASTERN TIME", "value": et}, {"label": "INDIA TIME", "value": ist}]
+    fee_card = {"label": "CURRENT FEE", "value": price}
     pack = {
         "kind": "batch", "demo": demo, "title": "Your next step in coaching",
-        "subtitle": "Explore ICF Level 1 coach education",
-        "facts": [et, ist, price],
+        "eyebrow": eyebrow, "subtitle": subtitle,
+        "fact_cards": schedule_cards + [fee_card],
         "cta": "Explore the programme and ask about fit.",
         "source_credit": "Programme details at adhigamavenue.com",
         "review_label": "DEMO — NOT FOR POSTING" if demo else "",
         "video_scenes": [
             {"text": hook, "duration": 7},
             {"text": "Explore the curriculum and decide how it fits your goals.", "duration": 7},
-            {"text": f"Starts {et}\nIndia: {ist}", "duration": 8},
-            {"text": "View programme details. Level 1 completion does not itself award ACC.", "duration": 8},
+            {"text": f"Starts {et}\nIndia: {ist}", "duration": 8, "fact": True},
+            {"text": f"View programme details.\n\n{credential}", "duration": 8, "fact": True},
         ],
     }
+    if day.weekday() in CAROUSEL_DAYS:
+        pack["carousel_slides"] = [
+            {"title": pack["title"], "fact_cards": [
+                {"label": "START HERE", "value": "Explore the curriculum and decide how it fits your goals."}]},
+            {"title": "Check the schedule", "fact_cards": schedule_cards},
+            {"title": "Review the fee", "fact_cards": [
+                fee_card, {"label": "INCLUDES", "value": "Check inclusions on the programme page."}]},
+            {"title": "Understand the pathway", "fact_cards": [
+                {"label": "CREDENTIAL PATHWAY", "value": credential}]}]
     return pack, captions
 
-def news_copy(story, demo):
+def news_copy(story, day, demo):
     report = f"{story['summary']}\n\nSource: {story['publisher']}, {story['published_at']}\n{story['url']}"
     captions = {
         "linkedin": f"{story['title']}\n\n{report}\n\nAdhigam Avenue's reflection: {story['why_it_matters']}\n\n{story['question']}",
@@ -117,7 +133,7 @@ def news_copy(story, demo):
     pack = {
         "kind": "news", "demo": demo, "title": story["title"],
         "subtitle": "Coaching industry update" if story["kind"] == "news" else "Research insight",
-        "facts": [story["summary"], story["question"]],
+        "summary": story["summary"], "question": story["question"],
         "cta": "Read the original source and share your perspective.",
         "source_credit": f"{story['publisher']} | {story['published_at']}",
         "review_label": "DEMO — NOT FOR POSTING" if demo else "",
@@ -128,17 +144,27 @@ def news_copy(story, demo):
             {"text": story["question"], "duration": 6},
         ],
     }
+    if day.weekday() in CAROUSEL_DAYS:
+        # An empty question shows the call to action instead of repeating the main question.
+        pack["carousel_slides"] = [
+            {"title": story["title"], "summary": story["summary"], "question": ""},
+            {"title": "Why this matters", "summary": story["why_it_matters"], "question": ""},
+            {"title": "A question to consider", "summary": story["question"], "question": ""},
+            {"title": "Read the original source", "question": "",
+             "summary": f"{story['publisher']} | {story['published_at']}\nFull source link in the caption."}]
     return pack, captions
 
-def batch_review(rows, approvals, now, demo=False):
+def batch_review(rows, approvals, now, demo=False, expected_starts=None):
     reviews, pending = [], {}
+    expected_starts = expected_starts or {}
     for row in rows:
         key = str(row["event_id"])
-        errors = validate_batch(row, approvals.get(key, {}), now)
+        errors = validate_batch(row, approvals.get(key, {}), now, expected_starts.get(key))
         reviews.append({"source": row, "source_fingerprint": batch_fingerprint(row), "blocking_reasons": errors})
         pending[key] = {
             "mapping_verified": False, "registration_open": False,
             "registration_url": "", "schedule_text": "", "approved_credential_text": "",
+            "eyebrow_text": "", "subtitle_text": "",
             "source_fingerprint": batch_fingerprint(row),
         }
     state_dir = ROOT / "state" / "demo" if demo else ROOT / "state"
@@ -229,8 +255,9 @@ def run(args):
         return 0
     approvals = read_json(ROOT / "batch-approvals.json", {})
     if kind == "batch" or args.check_only:
+        _, _, expected_starts = batch_settings(config)
         rows = read_json(ROOT / "sample" / "batches.json", []) if demo else fetch_batches(config)
-        reviews = batch_review(rows, approvals, now, demo)
+        reviews = batch_review(rows, approvals, now, demo, expected_starts)
         if previous and not demo and kind == "batch":
             current_review = next((r for r in reviews if r["source"]["event_id"] == previous.get("event_id")), None)
             old_inputs = read_json(Path(previous["folder"]) / "verified-inputs.json", {})
@@ -297,21 +324,8 @@ def run(args):
             return 2
         inputs = {"story": story, "research": evidence, "demo": demo, "retrieved_at": now.isoformat()}
         input_key = fingerprint(story)
-        pack, captions = news_copy(story, demo)
+        pack, captions = news_copy(story, today, demo)
     pack["weekday"] = today.weekday()
-    if today.weekday() in (2, 5):
-        if kind == "news":
-            pack["carousel_slides"] = [
-                {"title": story["title"], "facts": [story["summary"]]},
-                {"title": "Why this matters", "facts": [story["why_it_matters"]]},
-                {"title": "A question to consider", "facts": [story["question"]]},
-                {"title": "Read the original source", "facts": [story["publisher"], story["published_at"], "Full source link in the caption."]}]
-        else:
-            pack["carousel_slides"] = [
-                {"title": pack["title"], "facts": ["Explore the curriculum and decide how it fits your goals."]},
-                {"title": "Check the schedule", "facts": pack["facts"][:2]},
-                {"title": "Review the fee", "facts": [pack["facts"][2], "Check inclusions on the programme page."]},
-                {"title": "Understand the pathway", "facts": ["Level 1 completion does not itself award the individual ACC credential."]}]
     if previous and previous.get("input_key") == input_key and not args.refresh:
         print("OK: Existing review pack: " + previous["folder"])
         return 0
@@ -321,10 +335,17 @@ def run(args):
     while (day_folder / f"{kind}-v{version:02d}").exists():
         version += 1
     folder = day_folder / f"{kind}-v{version:02d}"
-    media = save_pack(folder, pack, captions, inputs, config, args)
     manifest = {"status": "draft_created", "publish_approved": False, "mode": args.mode,
                 "date": today.isoformat(), "kind": kind, "input_key": input_key,
-                "created_at": datetime.now(timezone.utc).isoformat(), "media": media}
+                "created_at": datetime.now(timezone.utc).isoformat()}
+    try:
+        media = save_pack(folder, pack, captions, inputs, config, args)
+    except MediaFactError as exc:
+        # Not recorded in history, so the next run retries with a new version.
+        write_json(folder / "manifest.json", dict(manifest, status="blocked_do_not_post", reason=str(exc)))
+        print("ERROR: " + str(exc) + " Shorten the approved text or adjust the layout, then rerun.")
+        return 1
+    manifest["media"] = media
     write_json(folder / "manifest.json", manifest)
     history["slots"][slot] = {"folder": str(folder), "input_key": input_key,
                               "event_id": inputs.get("batch", {}).get("event_id")}

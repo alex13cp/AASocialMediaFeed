@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from batch_data import (
-    BatchDataError, PUBLIC_FIELDS, batch_fingerprint, fetch_batches, validate_batch,
+    BatchDataError, PUBLIC_FIELDS, batch_fingerprint, batch_settings, fetch_batches,
+    validate_batch,
 )
 
 NOW = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
@@ -51,10 +52,28 @@ class BatchValidationTests(unittest.TestCase):
         row = sample_row()
         row.update(event_id=34, batch_id=18, start_eastern="2026-11-29T08:00:00",
                    end_eastern="2027-03-07T10:30:00")
-        errors = validate_batch(row, sample_approval(row), NOW)
+        expected = "2026-11-29T09:00:00"
+        errors = validate_batch(row, sample_approval(row), NOW, expected)
         self.assertTrue(any("source is stale" in error for error in errors))
-        row["start_eastern"] = "2026-11-29T09:00:00"
-        self.assertEqual(validate_batch(row, sample_approval(row), NOW), [])
+        row["start_eastern"] = expected
+        self.assertEqual(validate_batch(row, sample_approval(row), NOW, expected), [])
+
+    def test_expected_starts_come_from_config_with_legacy_fallback(self):
+        self.assertEqual(batch_settings({}), (2, (1004, 1022), {"34": "2026-11-29T09:00:00"}))
+        configured = {"batch": {"lms_course_id": 7, "public_course_ids": [11],
+                                "expected_start_eastern": {"40": "2027-01-10T09:00:00"}}}
+        self.assertEqual(batch_settings(configured), (7, (11,), {"40": "2027-01-10T09:00:00"}))
+        # An explicit batch section without corrections means none apply.
+        self.assertEqual(batch_settings({"batch": {}})[2], {})
+        for bad in ({"lms_course_id": True}, {"public_course_ids": []},
+                    {"public_course_ids": ["1004"]}, {"expected_start_eastern": ["34"]}):
+            with self.assertRaises(BatchDataError):
+                batch_settings({"batch": bad})
+
+    def test_invalid_expected_start_blocks_instead_of_passing(self):
+        row = sample_row()
+        errors = validate_batch(row, sample_approval(row), NOW, "not a date")
+        self.assertTrue(any("expected_start_eastern" in error for error in errors))
 
     def test_changed_price_or_schedule_invalidates_previous_approval(self):
         row = sample_row()
@@ -207,6 +226,18 @@ class BatchFetchTests(unittest.TestCase):
         self.assertEqual(result[0]["price_inr"], 135499)
         self.assertEqual(result[0]["start_eastern"], "2026-11-22T04:00:00")
         self.assertTrue(cursor.closed and connection.closed)
+
+    def test_configured_course_ids_set_parameters_and_placeholders(self):
+        cursor = FakeCursor(sample_row())
+        config = dict(self.config(), batch={"lms_course_id": 5, "public_course_ids": [10, 11, 12]})
+        driver = types.SimpleNamespace(connect=lambda **kwargs: FakeConnection(cursor))
+        with patch.dict(os.environ, {"ADHIGAM_SQL_PASSWORD": "TEST_SECRET"}), \
+             patch.dict(sys.modules, {"mssql_python": driver}):
+            fetch_batches(config)
+        query, parameters = cursor.executions[0]
+        self.assertEqual(parameters, (5, 10, 11, 12))
+        self.assertEqual(query.count("?"), 4)
+        self.assertNotIn("{", query)
 
     def test_connection_error_never_echoes_driver_message_or_password(self):
         def broken_connect(**kwargs):

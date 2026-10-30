@@ -31,3 +31,12 @@
 
 - End-to-end installed runner verification on 30 October: run-daily.ps1 -NoAi completed with exit code 0 in E:/adhigam-windows-setup-kit/windows-setup-kit. The live/news-v01 pack contains four captions, PNGs and a ready 30-second silent MP4; no media warnings, and publish_approved remains false. API-account access remains unresolved and was not retried.
 - Media redesign verification on 30 October: the official 500px transparent tree emblem was bundled and rendered into news, batch, story and reel frames. Both 1080×1350 and 1080×1920 samples were visually inspected. A 30-second H.264 reel was checked at 1080×1920/24 fps, long-scene crowding was corrected, and all 40 automated tests passed.
+
+## Review fixes — 30 October 2026
+
+- Put the kit under git (local repository, nothing pushed). The first commit is the kit as extracted.
+- Course IDs and the event 34 start-date correction moved from code to the `batch` section of config.json. If a config.json has no such section, the previous values apply, so the guard stays in place on installed kits.
+- Programme and accreditation wording on batch graphics now comes from the optional approval fields `eyebrow_text` and `subtitle_text`, with neutral defaults. The credential slide and the last reel scene use `approved_credential_text`.
+- Fact cards carry their own labels. This fixes a carousel bug: the fee slide labelled the price "EASTERN TIME", and the news source slide put the publication date in the question box.
+- Dates, prices, credential lines and contact details that do not fit now block the pack (`blocked_do_not_post`, exit code 1) instead of being cut short. A video fact that does not fit leaves the video pending.
+- 49 offline tests passed under Python 3.12 with pillow 13.0.0 and tzdata 2026.6. A Saturday batch demo carousel was rendered and checked by eye. The installed E: kit, live SQL and FFmpeg encoding were not exercised.

@@ -9,12 +9,13 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from media import DEFAULTS, render_media, _font, _wrap
+from media import DEFAULTS, MediaFactError, render_media, _font, _wrap
 
 PACK = {
     'kind': 'batch', 'demo': True, 'title': 'Make space for a different conversation.',
     'subtitle': 'Coach education for professionals across domains',
-    'facts': ['Explore a reflective learning approach.', 'Dates and fees await verification.'],
+    'fact_cards': [{'label': 'Approach', 'value': 'Explore a reflective learning approach.'},
+                   {'label': 'Status', 'value': 'Dates and fees await verification.'}],
     'cta': 'Review the programme details', 'source_credit': 'DEMO • Illustrative copy only • ₹',
     'video_scenes': [{'text': 'Pause. Listen. Ask a better question.', 'duration': 6}],
     'review_label': 'DRAFT — REVIEW BEFORE POSTING',
@@ -93,6 +94,25 @@ class MediaTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory:
             result = render_media(dict(PACK, title='Long headline ' * 200), Path(directory), {})
         self.assertIn('Text was shortened to fit; review the exported artwork.', result['warnings'])
+
+    def test_truncated_required_fact_blocks_instead_of_warning(self):
+        long_fact = dict(PACK, fact_cards=[{'label': 'Current fee', 'value': 'USD 1,350 ' * 80}])
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory:
+            with self.assertRaisesRegex(MediaFactError, 'Required fact'):
+                render_media(long_fact, Path(directory), {})
+            long_contact = {'brand': {'email': 'info@' + 'x' * 200 + '.com'}}
+            with self.assertRaises(MediaFactError):
+                render_media(PACK, Path(directory) / 'contact', long_contact)
+
+    def test_truncated_video_fact_leaves_video_pending(self):
+        scenes = [{'text': 'Starts ' + '22 Nov 2026 ' * 200, 'duration': 6, 'fact': True}]
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory, \
+             patch('media.shutil.which', return_value='ffmpeg'), patch('media.subprocess.run') as run:
+            result = render_media(dict(PACK, video_scenes=scenes), Path(directory), {}, make_video=True)
+        self.assertEqual(len(result['images']), 2)
+        self.assertEqual(result['video']['status'], 'pending')
+        self.assertTrue(any('Required fact' in warning for warning in result['warnings']))
+        run.assert_not_called()
 
 
 if __name__ == '__main__':

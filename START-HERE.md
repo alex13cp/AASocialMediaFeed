@@ -79,6 +79,8 @@ Each entry is keyed by the **CourseEvents.Id**, not the LMS batch ID. For event 
     "registration_url": "https://YOUR_APPROVED_PROGRAMME_OR_REGISTRATION_PAGE",
     "schedule_text": "YOUR_REVIEWED_WEEKDAY_TIMES_TIMEZONE_AND_EXCEPTIONS",
     "approved_credential_text": "YOUR_APPROVED_PROGRAMME_AND_ACC_PATHWAY_WORDING",
+    "eyebrow_text": "OPTIONAL_APPROVED_LABEL_SUCH_AS_ICF_LEVEL_1_UPCOMING_COHORT",
+    "subtitle_text": "OPTIONAL_APPROVED_GRAPHIC_SUBTITLE",
     "source_fingerprint": "COPY_THE_CURRENT_FINGERPRINT_FROM_THE_REVIEW"
   }
 }
@@ -100,7 +102,21 @@ Your operational updates stay in the existing website/LMS administration:
 
 The extractor retains the observed PaymentCode-to-batch convention and requires your explicit mapping verification. It does not join LMS CourseId directly to public Courses.Id.
 
-**Known date rule:** event 34 must have the confirmed 29 November 2026, 9:00 a.m. Eastern start. If the live source still returns the export's 8:00 a.m., the kit blocks that event instead of silently correcting the database.
+`eyebrow_text` and `subtitle_text` are optional. They are the only place the graphics get programme or accreditation wording such as "ICF Level 1". When they are blank, the graphics use the neutral "UPCOMING COHORT" and "Coach education for professionals". The credential slide, the last reel scene and every caption use `approved_credential_text`.
+
+**Known date rule:** event 34 must have the confirmed 29 November 2026, 9:00 a.m. Eastern start. If the live source still returns the export's 8:00 a.m., the kit blocks that event instead of silently correcting the database. This rule and the course IDs that the extractor reads are in the `batch` section of config.json:
+
+~~~json
+"batch": {
+  "lms_course_id": 2,
+  "public_course_ids": [1004, 1022],
+  "expected_start_eastern": { "34": "2026-11-29T09:00:00" }
+}
+~~~
+
+If a config.json has no `batch` section, the kit uses these same values, so older installs keep the event 34 guard. Add an entry to `expected_start_eastern` when the live source is known to be wrong. Remove it once the database is corrected.
+
+**Facts that do not fit are blocked:** if a date, time, price, credential line or contact detail is too long for its artwork box, the run stops with exit code 1. The pack folder is marked `blocked_do_not_post` instead of showing a cut-off fact. Headlines and other copy that is too long are still shortened, with a warning.
 
 Prices use PriceUSD/PriceINR as whole-currency current amounts. UpdatedPriceUSD/UpdatedPriceINR are reference amounts. Generic Price/UpdatedPrice are not used. Session recurrence must be supplied explicitly; the LMS access window is not a timetable. No remaining-seat claim is generated.
 
