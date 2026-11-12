@@ -1,10 +1,11 @@
 """Adhigam Avenue daily review packs. No social publishing or database writes."""
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, date, timedelta, timezone
+from datetime import datetime, date, timezone
 import hashlib
 import html
 import json
+import re
 from pathlib import Path
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -65,12 +66,60 @@ def run_lock():
 def local_start(row):
     return datetime.fromisoformat(row["start_eastern"]).replace(tzinfo=ZoneInfo("America/New_York"))
 
-def batch_copy(row, approval, day, demo):
+def choose_weekly_batch(reviews, day, previous_event_id=None):
+    """Pick a chronologically ranked approved batch for this calendar slot.
+
+    Tuesday and Thursday use rank 1; Saturday uses rank 2. Explicit batch
+    runs on other days keep an eligible same-day cohort if one exists, or use
+    rank 1. Review blocking reasons are authoritative, including past dates.
+    """
+    eligible = [review["source"] for review in reviews if not review["blocking_reasons"]]
+    eligible.sort(key=lambda row: (local_start(row).astimezone(timezone.utc), int(row["event_id"])))
+    rank = 2 if day.weekday() == 5 else 1
+    if day.weekday() not in (1, 3, 5) and previous_event_id is not None:
+        selected = next((row for row in eligible if row["event_id"] == previous_event_id), None)
+        if selected is not None:
+            return selected, eligible.index(selected) + 1
+    return (eligible[rank - 1] if len(eligible) >= rank else None), rank
+
+def cohort_time_zones(start):
+    """Show the actual local date, time and zone for the cohort's first session."""
+    places = (("US EASTERN", "America/New_York"), ("US PACIFIC", "America/Los_Angeles"),
+              ("LONDON", "Europe/London"), ("INDIA", "Asia/Kolkata"),
+              ("JAPAN", "Asia/Tokyo"))
+    cards = []
+    for label, zone in places:
+        local = start.astimezone(ZoneInfo(zone))
+        cards.append({"label": label, "date": local.strftime("%d %b %Y"),
+                      "time": local.strftime("%I:%M %p").lstrip("0"),
+                      "zone": "IST" if label == "INDIA" else local.strftime("%Z")})
+    return cards
+
+def fee_presentation(row):
+    """Use the early-bird label only when the event status identifies an active offer."""
+    current = f"USD {row['price_usd']:,.0f} / INR {row['price_inr']:,.0f}"
+    status = " ".join(str(row.get("event_status") or "").casefold().split())
+    indicates_early = bool(re.search(r"\bearly[\s-]*(?:bird|price|rate|offer)\b", status))
+    ended = bool(re.search(r"\b(?:expired|ended|closed)\b|\bno longer\b|\bnot available\b", status))
+    early = indicates_early and not ended
+    original_parts = []
+    if early:
+        for label, current_key, original_key in (("USD", "price_usd", "reference_price_usd"),
+                                                 ("INR", "price_inr", "reference_price_inr")):
+            value = row.get(original_key)
+            if value is not None and value > row[current_key]:
+                original_parts.append(f"{label} {value:,.0f}")
+    return {"label": "EARLY BIRD FEE" if early else "CURRENT FEE",
+            "current": current, "original": " / ".join(original_parts),
+            "is_early_bird": early}
+
+def batch_copy(row, approval, day, demo, learning=None):
     start = local_start(row)
     india = start.astimezone(ZoneInfo("Asia/Kolkata"))
     et = start.strftime("%d %b %Y, %I:%M %p %Z")
     ist = india.strftime("%d %b %Y, %I:%M %p IST")
-    price = f"USD {row['price_usd']:,.0f} / INR {row['price_inr']:,.0f}"
+    offer = fee_presentation(row)
+    price = offer["current"]
     schedule = approval.get("schedule_text") or "Sample only: current timetable needs confirmation."
     credential = approval.get("approved_credential_text") or (
         "Level 1 programme completion does not itself award the individual ICF ACC credential.")
@@ -84,28 +133,53 @@ def batch_copy(row, approval, day, demo):
         5: "Does the next Level 1 batch fit your schedule?",
     }
     hook = hooks.get(day.weekday(), hooks[1])
-    facts = f"{row['program_name']}\nStarts: {et}\nIndia: {ist}\n{schedule}\nCurrent fee: {price}"
+    cohort_name = str(row.get("batch_name") or "").strip()
+    cohort_line = f"Cohort: {cohort_name}\n" if cohort_name else ""
+    fee_text = ("Early-bird fee" if offer["is_early_bird"] else "Current fee") + ": " + price
+    if offer["original"]:
+        fee_text += "\nFull fee: " + offer["original"]
+    facts = f"{row['program_name']}\n{cohort_line}Starts: {et}\nIndia: {ist}\n{schedule}\n{fee_text}"
+    learning = learning if isinstance(learning, dict) else {}
+    points = learning.get("learning_points") or []
+    learning_copy = "\n".join("• " + str(point) for point in points)
+    learning_section = ("\n\nWhat you'll learn and how:\n" + learning_copy +
+                        "\n" + str(learning.get("delivery", ""))) if learning_copy else ""
     captions = {
-        "linkedin": f"{hook}\n\nProfessionals bring different backgrounds to their coaching journey. Explore the curriculum and ask how the learning fits your goals.\n\n{facts}\n\n{credential}\n\nProgramme details: {url}",
-        "instagram": f"{hook}\n\n{facts}\n\n{credential}\n\nDM LEVEL1 for programme details. Programme page: {url}",
-        "facebook": f"{hook}\n\n{facts}\n\nReview the curriculum, participation requirements and fee inclusions before enrolling.\n\n{credential}\n\nDetails: {url}",
-        "whatsapp": f"Adhigam Avenue | Level 1 programme\n\n{facts}\n\n{credential}\n\nDetails and enquiries: {url}",
+        "linkedin": f"{hook}\n\nProfessionals bring different backgrounds to their coaching journey.{learning_section}\n\n{facts}\n\n{credential}\n\nProgramme details: {url}",
+        "instagram": f"{hook}{learning_section}\n\n{facts}\n\n{credential}\n\nDM LEVEL1 for programme details. Programme page: {url}",
+        "facebook": f"{hook}{learning_section}\n\n{facts}\n\n{credential}\n\nDetails: {url}",
+        "whatsapp": f"Adhigam Avenue | Level 1 programme{learning_section}\n\n{facts}\n\n{credential}\n\nDetails and enquiries: {url}",
     }
     if demo:
         captions = {k: "DEMO — DO NOT POST; SAMPLE DATA ONLY\n\n" + v for k, v in captions.items()}
     schedule_cards = [{"label": "EASTERN TIME", "value": et}, {"label": "INDIA TIME", "value": ist}]
-    fee_card = {"label": "CURRENT FEE", "value": price}
+    fee_card = {"label": offer["label"], "value": price}
+    zones = cohort_time_zones(start)
+    zone_scene = "FIRST SESSION\n" + "\n".join(
+        f"{item['label']}: {item['date']} {item['time']} {item['zone']}" for item in zones)
     pack = {
-        "kind": "batch", "demo": demo, "title": "Your next step in coaching",
+        "kind": "batch", "demo": demo, "title": cohort_name or "Your next step in coaching",
+        "headline": "Build the craft.\nGrow as a coach.",
+        "creative_subtitle": ("Learn through practice, feedback and meaningful conversations."
+                              if learning else "Explore a professional pathway in coach education."),
+        "cohort_name": cohort_name,
+        "time_zones": zones,
+        "fee_offer": offer,
+        "icf_level1_badge": bool(learning),
+        "learning_experience": learning,
         "eyebrow": eyebrow, "subtitle": subtitle,
         "fact_cards": schedule_cards + [fee_card],
         "cta": "Explore the programme and ask about fit.",
         "source_credit": "Programme details at adhigamavenue.com",
         "review_label": "DEMO — NOT FOR POSTING" if demo else "",
         "video_scenes": [
-            {"text": hook, "duration": 7},
-            {"text": "Explore the curriculum and decide how it fits your goals.", "duration": 7},
-            {"text": f"Starts {et}\nIndia: {ist}", "duration": 8, "fact": True},
+            {"text": (cohort_name + "\n\n" if cohort_name else "") + hook, "duration": 7,
+             "fact": bool(cohort_name)},
+            {"text": "Live online learning, peer practice and mentor coaching." if learning else "Explore the curriculum and decide how it fits your goals.", "duration": 7},
+            {"text": zone_scene, "duration": 8, "fact": True, "time_zones": zones},
+            {"text": offer["label"] + "\n" + price +
+                     ("\n\nFULL FEE\n" + offer["original"] if offer["original"] else ""),
+             "duration": 7, "fact": True},
             {"text": f"View programme details.\n\n{credential}", "duration": 8, "fact": True},
         ],
     }
@@ -114,8 +188,9 @@ def batch_copy(row, approval, day, demo):
             {"title": pack["title"], "fact_cards": [
                 {"label": "START HERE", "value": "Explore the curriculum and decide how it fits your goals."}]},
             {"title": "Check the schedule", "fact_cards": schedule_cards},
-            {"title": "Review the fee", "fact_cards": [
-                fee_card, {"label": "INCLUDES", "value": "Check inclusions on the programme page."}]},
+            {"title": "Review the fee", "fact_cards": [fee_card] +
+                ([{"label": "FULL FEE", "value": offer["original"]}] if offer["original"] else []) +
+                [{"label": "INCLUDES", "value": "Check inclusions on the programme page."}]},
             {"title": "Understand the pathway", "fact_cards": [
                 {"label": "CREDENTIAL PATHWAY", "value": credential}]}]
     return pack, captions
@@ -160,6 +235,8 @@ def batch_review(rows, approvals, now, demo=False, expected_starts=None):
     for row in rows:
         key = str(row["event_id"])
         errors = validate_batch(row, approvals.get(key, {}), now, expected_starts.get(key))
+        if not demo and not str(row.get("batch_name") or "").strip():
+            errors.append("Cohort BatchName is missing; verify the LMS batch name before promotion.")
         reviews.append({"source": row, "source_fingerprint": batch_fingerprint(row), "blocking_reasons": errors})
         pending[key] = {
             "mapping_verified": False, "registration_open": False,
@@ -198,6 +275,7 @@ def save_pack(folder, pack, captions, inputs, config, args):
     review += (
         "- Read the original news source and verify dates, claims and interpretation.\n"
         "- For a batch, recheck current registration status, timetable, prices and destination URL.\n"
+        "- Recheck cohort name and any program-learning.json website-sourced details against the current programme page and selected cohort.\n"
         "- Distinguish Level 1 programme completion from the individual ACC credential.\n"
         "- Read every platform caption and preview the full graphic/video.\n"
         "- Check media-status.json for the audio and opening details; the generated MP4 is not a trainer recording.\n"
@@ -207,7 +285,8 @@ def save_pack(folder, pack, captions, inputs, config, args):
     (folder / "posted-links.txt").write_text("LinkedIn:\nInstagram:\nFacebook:\nWhatsApp:\n", encoding="utf-8")
     sections = "".join("<h2>" + p.title() + "</h2><pre>" + html.escape(captions[p]) + "</pre>" for p in PLATFORMS)
     previews = []
-    for filename, label in (("feed.png", "Feed post"), ("story.png", "Story / reel cover")):
+    for filename, label in (("feed.png", "Feed post"), ("story.png", "Story / reel cover"),
+                            ("learning-experience.png", "What you will learn")):
         if (folder / "media" / filename).exists():
             previews.append(f'<figure><img src="media/{filename}" alt="{label}"><figcaption>{label}</figcaption></figure>')
     video_block = ('<h2>Branded reel</h2><video controls preload="metadata" src="media/slideshow.mp4"></video>'
@@ -264,6 +343,9 @@ def run(args):
             changed = current_review is None or bool(current_review["blocking_reasons"])
             if current_review:
                 changed = changed or batch_fingerprint(current_review["source"]) != batch_fingerprint(old_inputs.get("batch", {}))
+                old_batch = old_inputs.get("batch", {})
+                if "batch_name" in old_batch:
+                    changed = changed or current_review["source"].get("batch_name") != old_batch.get("batch_name")
                 changed = changed or approvals.get(str(current_review["source"]["event_id"]), {}) != old_inputs.get("marketing", {})
             if changed:
                 old_manifest_path = Path(previous["folder"]) / "manifest.json"
@@ -278,22 +360,27 @@ def run(args):
         if demo:
             row = next((r for r in rows if r["event_id"] == 9), rows[0])
             approval = {"registration_url": "https://adhigamavenue.com/"}
+            selected_rank = None
         else:
-            eligible = [r["source"] for r in reviews if not r["blocking_reasons"]
-                        and local_start(r["source"]) < now + timedelta(days=60)]
-            if not eligible:
-                print("WARN: No eligible approved batch. Review state/latest-batch-review.json; no promotion was generated.")
+            previous_id = previous.get("event_id") if previous else None
+            row, selected_rank = choose_weekly_batch(reviews, today, previous_id)
+            if row is None:
+                if selected_rank == 2:
+                    print("WARN: A second eligible approved upcoming batch is not available. Review state/latest-batch-review.json; no promotion was generated.")
+                else:
+                    print("WARN: No eligible approved upcoming batch. Review state/latest-batch-review.json; no promotion was generated.")
                 return 2
-            eligible.sort(key=lambda r: (history["batch_ids"][-3:].count(r["event_id"]), local_start(r)))
-            if previous and not args.refresh:
-                old = next((r for r in eligible if r["event_id"] == previous.get("event_id")), None)
-                if old is not None:
-                    eligible = [old] + [r for r in eligible if r is not old]
-            row = eligible[0]
             approval = approvals[str(row["event_id"])]
-        inputs = {"batch": row, "marketing": approval, "demo": demo, "retrieved_at": now.isoformat()}
-        input_key = fingerprint({"batch": row, "marketing": approval, "kind": kind})
-        pack, captions = batch_copy(row, approval, today, demo)
+        program_name = str(row.get("program_name") or "").lower()
+        is_level1 = "icf" in program_name and "level 1" in program_name
+        learning = read_json(ROOT / "program-learning.json", {}) if is_level1 else {}
+        inputs = {"batch": row, "marketing": approval, "learning_source": learning,
+                  "batch_selection": {"approved_upcoming_rank": selected_rank,
+                                      "calendar_day": today.isoformat(),
+                                      "rule": "Tuesday/Thursday nearest; Saturday second nearest"},
+                  "demo": demo, "retrieved_at": now.isoformat()}
+        input_key = fingerprint({"batch": row, "marketing": approval, "learning": learning, "kind": kind})
+        pack, captions = batch_copy(row, approval, today, demo, learning)
     else:
         if demo:
             candidates = read_json(ROOT / "sample" / "news.json", [])

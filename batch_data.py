@@ -15,11 +15,14 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 PUBLIC_FIELDS = (
-    "event_id", "batch_id", "program_name", "start_eastern", "end_eastern",
+    "event_id", "batch_id", "batch_name", "program_name", "start_eastern", "end_eastern",
     "timezone", "price_usd", "price_inr", "reference_price_usd",
     "reference_price_inr", "mode", "event_active", "lms_status",
     "course_active", "event_status", "mapping_match_count",
 )
+# Preserve existing reviewed approval fingerprints when adding the cohort name.
+# A name change is separately checked against any existing draft in daily_pack.py.
+APPROVAL_FINGERPRINT_FIELDS = tuple(key for key in PUBLIC_FIELDS if key != "batch_name")
 PRICE_FIELDS = (
     "price_usd", "price_inr", "reference_price_usd", "reference_price_inr",
 )
@@ -38,6 +41,7 @@ BATCH_SELECT = """
 SELECT
     e.Id AS event_id,
     b.Id AS batch_id,
+    b.BatchName AS batch_name,
     c.Name AS program_name,
     e.StartDate AS start_eastern,
     e.EndDate AS end_eastern,
@@ -207,7 +211,7 @@ def _canonical_fact(key, value):
 
 def batch_fingerprint(row: dict) -> str:
     """SHA256 of public source facts, excluding approvals and arbitrary extra data."""
-    facts = {key: _canonical_fact(key, row.get(key)) for key in PUBLIC_FIELDS}
+    facts = {key: _canonical_fact(key, row.get(key)) for key in APPROVAL_FINGERPRINT_FIELDS}
     payload = json.dumps(
         facts, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str
     ).encode("utf-8")

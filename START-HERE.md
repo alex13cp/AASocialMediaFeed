@@ -120,6 +120,8 @@ If a config.json has no `batch` section, the kit uses these same values, so olde
 
 Prices use PriceUSD/PriceINR as whole-currency current amounts. UpdatedPriceUSD/UpdatedPriceINR are reference amounts. Generic Price/UpdatedPrice are not used. Session recurrence must be supplied explicitly; the LMS access window is not a timetable. No remaining-seat claim is generated.
 
+When an event's status identifies an active early-bird offer, batch drafts highlight the current fees as early-bird fees and show greater available reference prices as full fees. Other events show the current fees without assuming a discount. The status wording is interpreted by the generator, so verify the offer, both currencies and reference prices before posting. Price changes still require a fresh approval fingerprint.
+
 ## 4. Choose how news is collected
 
 The weekly switch is already implemented:
@@ -128,6 +130,8 @@ The weekly switch is already implemented:
 |---|---|
 | Monday, Wednesday, Friday, Sunday | Industry news |
 | Tuesday, Thursday, Saturday | Approved upcoming batch |
+
+Batch selection is recalculated from the eligible, approved upcoming cohorts each day. Tuesday and Thursday select the nearest start; Saturday selects the second-nearest start. If a second eligible approved cohort is unavailable on Saturday, the run returns a pending status instead of repeating the first. An explicit `-Kind batch` run on another day keeps an eligible same-day selection if one already exists; otherwise it selects the nearest. All posts still require manual review and publication.
 
 **Automatic research:** retain ai.enabled = true, configure an accessible model supporting Responses web search and structured outputs, and enter its API key through configure-secrets.ps1. The example model is gpt-6-astra, as shown in current official API documentation; availability depends on your API account. API usage may incur charges. No paid API call was made during testing.
 

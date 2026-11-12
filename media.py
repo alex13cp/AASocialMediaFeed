@@ -14,6 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 DEFAULT_LOGO = ROOT / "assets" / "adhigam-avenue-logo.png"
 DEFAULT_OPENING = ROOT / "assets" / "animated-logo-opening.mp4"
+DEFAULT_ICF_BADGE = ROOT / "assets" / "icf-level1.png"
 DEFAULTS = {
     "ink": "#0A3030",
     "deep": "#071A20",
@@ -190,6 +191,24 @@ def _paste_hero(image, brand, box, overlay, warnings):
         return False
 
 
+def _paste_icf_badge(image, brand, box, warnings):
+    """Place the supplied Level 1 accreditation mark without recolouring it."""
+    from PIL import Image, ImageOps
+    path = _asset_path(brand.get("icf_level1_badge_path"), DEFAULT_ICF_BADGE)
+    try:
+        with Image.open(path) as source:
+            mark = source.convert("RGBA")
+            bbox = mark.getchannel("A").getbbox()
+            if bbox:
+                mark = mark.crop(bbox)
+            mark = ImageOps.contain(mark, (box[2], box[3]))
+            x = box[0] + (box[2] - mark.width) // 2
+            y = box[1] + (box[3] - mark.height) // 2
+            image.paste(mark, (x, y), mark)
+    except (OSError, ValueError, TypeError):
+        warnings.append("ICF Level 1 badge unavailable; verify the badge file before posting.")
+
+
 def _header(image, draw, brand, colors, warnings, dark=False, compact=False):
     height = image.height
     logo_size = 82 if compact else (112 if height > 1500 else 92)
@@ -318,6 +337,103 @@ def _dark_texture(draw, width, height, colors):
                  fill=colors["forest"], width=2)
 
 
+def _render_batch_feature(pack, path, height, brand, colors, warnings):
+    """Premium ivory cohort poster with individually dated start-zone cards."""
+    from PIL import Image, ImageDraw
+    image = Image.new("RGB", (1080, height), colors["ivory"])
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, 1080, 16), fill=colors["forest"])
+    draw.rectangle((0, 16, 1080, 23), fill=colors["gold"])
+    top = _header(image, draw, brand, colors, warnings, dark=False)
+    if pack.get("icf_level1_badge"):
+        _paste_icf_badge(image, brand, (870, 35, 115, 115), warnings)
+    footer_y = _contact_footer(image, draw, brand, colors, warnings)
+
+    _block(draw, str(pack.get("eyebrow") or "UPCOMING COHORT").upper(),
+           (70, top, 800, 36), colors["coral"], brand, warnings, 24, 17, "headline", spacing=3)
+    _block(draw, pack.get("headline") or "Build the craft.\nGrow as a coach.",
+           (70, top + 64, 930, 185), colors["forest"], brand, warnings,
+           70, 38, "serif", spacing=9)
+    _block(draw, pack.get("creative_subtitle") or pack.get("subtitle", ""),
+           (74, top + 270, 920, 90), colors["ink"], brand, warnings, 31, 22, "body", spacing=8)
+
+    cohort_y = top + 390
+    draw.line((70, cohort_y - 18, 1010, cohort_y - 18), fill=colors["sage"], width=2)
+    _block(draw, "COHORT", (74, cohort_y, 180, 25), colors["coral"], brand, warnings,
+           18, 14, "headline", spacing=2)
+    _block(draw, pack.get("cohort_name") or pack.get("title", ""),
+           (74, cohort_y + 36, 920, 75), colors["forest"], brand, warnings,
+           36, 22, "headline", spacing=5, required=bool(pack.get("cohort_name")))
+
+    zones = pack.get("time_zones") or []
+    if len(zones) != 5 or any(not all(item.get(k) for k in ("label", "date", "time", "zone"))
+                               for item in zones):
+        raise MediaFactError("Required five time-zone start values are missing.")
+    zones_y = cohort_y + 142
+    _block(draw, "FIRST SESSION • LOCAL START TIMES", (74, zones_y, 850, 30),
+           colors["forest"], brand, warnings, 21, 15, "headline", spacing=2)
+    cards_y = zones_y + 48
+    gap = 12
+    card_w = (940 - gap * 4) // 5
+    for index, zone in enumerate(zones):
+        x = 70 + index * (card_w + gap)
+        draw.rounded_rectangle((x, cards_y, x + card_w, cards_y + 158), radius=12,
+                               fill=colors["paper"], outline=colors["sage"], width=2)
+        draw.rectangle((x, cards_y, x + card_w, cards_y + 6), fill=colors["gold"])
+        _block(draw, zone["label"], (x + 10, cards_y + 18, card_w - 20, 24),
+               colors["coral"], brand, warnings, 16, 13, "headline", spacing=2, align="center", required=True)
+        _block(draw, zone["time"], (x + 9, cards_y + 55, card_w - 18, 35),
+               colors["forest"], brand, warnings, 27, 19, "headline", spacing=2, align="center", required=True)
+        _block(draw, zone["date"] + "  " + zone["zone"],
+               (x + 8, cards_y + 105, card_w - 16, 40), colors["ink"], brand, warnings,
+               16, 12, "body", spacing=3, align="center", required=True)
+
+    note_y = cards_y + 176
+    _block(draw, "First session shown; later local times may change with daylight saving.",
+           (74, note_y, 930, 40), colors["ink"], brand, warnings, 19, 15, "body", spacing=3)
+    offer = pack.get("fee_offer") or {}
+    fee = str(offer.get("current") or "")
+    if fee:
+        label = "EARLY BIRD" if offer.get("is_early_bird") else "PROGRAMME FEE"
+        _block(draw, label, (74, note_y + 47, 235, 32),
+               colors["coral"], brand, warnings, 21, 16, "headline", spacing=3, required=True)
+        _block(draw, fee, (310, note_y + 45, 690, 40),
+               colors["forest"], brand, warnings, 27, 18, "headline", spacing=3, required=True)
+        original = str(offer.get("original") or "")
+        if original:
+            _block(draw, "FULL FEE", (74, note_y + 87, 160, 30),
+                   colors["ink"], brand, warnings, 19, 15, "headline", spacing=3, required=True)
+            _block(draw, original, (235, note_y + 86, 760, 32),
+                   colors["ink"], brand, warnings, 21, 16, "body", spacing=3, required=True)
+            font = _font(21, brand, "body")
+            width = draw.textlength(original, font=font)
+            if width <= 760:
+                bounds = draw.textbbox((0, 0), original, font=font)
+                strike_y = note_y + 86 + (bounds[3] - bounds[1]) / 2
+                draw.line((235, strike_y, 235 + width, strike_y), fill=colors["coral"], width=2)
+    cta_y = footer_y - 112
+    learning = pack.get("learning_experience") or {}
+    points = learning.get("learning_points") or []
+    if height > 1500 and points and cta_y - (note_y + 140) > 260:
+        panel_top = note_y + 140
+        panel_bottom = cta_y - 42
+        draw.rounded_rectangle((70, panel_top, 1010, panel_bottom), radius=24,
+                               fill=colors["paper"], outline=colors["sage"], width=2)
+        _block(draw, "THE LEARNING EXPERIENCE", (105, panel_top + 35, 760, 32),
+               colors["coral"], brand, warnings, 21, 16, "headline", spacing=3)
+        _block(draw, "\n\n".join("• " + str(point) for point in points[:2]),
+               (105, panel_top + 100, 860, panel_bottom - panel_top - 130), colors["ink"],
+               brand, warnings, 30, 20, "body", spacing=9, required=True)
+    draw.rounded_rectangle((70, cta_y, 620, cta_y + 78), radius=8, fill=colors["forest"])
+    _block(draw, "EXPLORE THE PROGRAMME", (95, cta_y + 23, 500, 35), colors["white"],
+           brand, warnings, 24, 17, "headline", spacing=3, align="center")
+    _block(draw, (brand.get("website") or "adhigamavenue.com").upper(),
+           (660, cta_y + 27, 350, 30), colors["forest"], brand, warnings,
+           21, 15, "headline", spacing=2, align="right")
+    _review_ribbon(draw, pack, footer_y, brand, colors, warnings)
+    image.save(path, format="PNG")
+
+
 def _render_batch(pack, path, height, brand, colors, warnings):
     from PIL import Image, ImageDraw
     image = Image.new("RGB", (1080, height), colors["deep"])
@@ -332,6 +448,8 @@ def _render_batch(pack, path, height, brand, colors, warnings):
     draw.rectangle((0, 0, 20, height), fill=colors["gold"])
     draw.rectangle((20, 0, 28, height), fill=colors["sage"])
     body_top = _header(image, draw, brand, colors, warnings, dark=True)
+    if pack.get("icf_level1_badge"):
+        _paste_icf_badge(image, brand, (870, 35, 115, 115), warnings)
     footer_y = _contact_footer(image, draw, brand, colors, warnings, dark=True)
 
     _block(draw, str(pack.get("eyebrow") or "UPCOMING COHORT").upper(), (68, body_top, 610, 38),
@@ -339,7 +457,7 @@ def _render_batch(pack, path, height, brand, colors, warnings):
     title_h = 330 if height > 1500 else 250
     _block(draw, pack.get("title", ""), (68, body_top + 62, 650, title_h), colors["white"],
            brand, warnings, 84 if height > 1500 else 72, 34, "headline", spacing=9,
-           stroke_width=1, stroke_fill=colors["white"])
+           stroke_width=1, stroke_fill=colors["white"], required=bool(pack.get("cohort_name")))
     _block(draw, pack.get("subtitle", ""), (70, body_top + title_h + 78, 670, 100),
            colors["sage"], brand, warnings, 35, 22, "serif", spacing=8)
 
@@ -373,6 +491,46 @@ def _render_batch(pack, path, height, brand, colors, warnings):
     image.save(path, format="PNG")
 
 
+def _render_learning(pack, path, brand, colors, warnings):
+    """Render website-sourced programme learning facts as a separate feed asset."""
+    from PIL import Image, ImageDraw
+    image = Image.new("RGB", (1080, 1350), colors["ivory"])
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, 1080, 16), fill=colors["forest"])
+    draw.rectangle((0, 16, 1080, 24), fill=colors["gold"])
+    top = _header(image, draw, brand, colors, warnings, dark=False)
+    if pack.get("icf_level1_badge"):
+        _paste_icf_badge(image, brand, (870, 35, 115, 115), warnings)
+    footer_y = _contact_footer(image, draw, brand, colors, warnings)
+    _block(draw, "THE LEARNING EXPERIENCE", (70, top, 620, 38), colors["coral"],
+           brand, warnings, 23, 17, "headline", spacing=3)
+    _block(draw, "What will you learn?", (70, top + 62, 920, 98), colors["forest"],
+           brand, warnings, 64, 35, "serif", spacing=8)
+    _block(draw, pack.get("cohort_name") or "", (70, top + 178, 920, 66),
+           colors["ink"], brand, warnings, 30, 20, "headline", spacing=4,
+           required=bool(pack.get("cohort_name")))
+    learning = pack.get("learning_experience") or {}
+    points = learning.get("learning_points") or []
+    y = top + 270
+    for index, point in enumerate(points[:4]):
+        draw.rounded_rectangle((70, y, 1010, y + 120), radius=20,
+                               fill=colors["paper"], outline=colors["sage"], width=2)
+        draw.ellipse((96, y + 28, 150, y + 82), fill=colors["forest"])
+        _block(draw, f"{index + 1:02d}", (102, y + 43, 42, 24), colors["white"],
+               brand, warnings, 16, 13, "headline", spacing=1, align="center")
+        _block(draw, str(point), (175, y + 25, 785, 70), colors["ink"],
+               brand, warnings, 28, 18, "body", spacing=6, required=True)
+        y += 138
+    _block(draw, "HOW IT'S DELIVERED", (74, y + 4, 400, 28), colors["coral"],
+           brand, warnings, 19, 15, "headline", spacing=2)
+    _block(draw, str(learning.get("delivery", "")), (74, y + 42, 920, 85), colors["forest"],
+           brand, warnings, 25, 18, "body", spacing=6, required=True)
+    _block(draw, "Source: adhigamavenue.com • Review current programme details", (74, footer_y - 44, 930, 25),
+           colors["forest"], brand, warnings, 16, 13, "body", spacing=2)
+    _review_ribbon(draw, pack, footer_y, brand, colors, warnings)
+    image.save(path, format="PNG")
+
+
 def _render_video_scene(pack, scene, path, index, total, brand, colors, warnings):
     from PIL import Image, ImageDraw
     dark = index % 2 == 0 or index == total - 1
@@ -385,6 +543,8 @@ def _render_video_scene(pack, scene, path, index, total, brand, colors, warnings
         draw.rectangle((0, 0, 1080, 22), fill=colors["gold"])
         _decorative_orbits(draw, (890, 430), colors, 1.0)
     top = _header(image, draw, brand, colors, warnings, dark=dark)
+    if pack.get("kind") == "batch" and pack.get("icf_level1_badge"):
+        _paste_icf_badge(image, brand, (870, 50, 115, 115), warnings)
     ink = colors["white"] if dark else colors["forest"]
     label_fill = colors["ivory"] if dark else colors["forest"]
     label_ink = colors["deep"] if dark else colors["white"]
@@ -394,9 +554,25 @@ def _render_video_scene(pack, scene, path, index, total, brand, colors, warnings
     _block(draw, f"{index + 1:02d}  /  {total:02d}", (830, top + 51, 175, 35),
            colors["gold"], brand, warnings, 20, 15, "headline", spacing=3, align="right")
     text_top = top + 205
-    _block(draw, scene.get("text", ""), (78, text_top, 924, 720), ink, brand, warnings,
-           74, 28, "serif" if pack.get("kind") == "news" else "headline", spacing=14,
-           align="center", required=bool(scene.get("fact")))
+    scene_zones = scene.get("time_zones") or []
+    if scene_zones:
+        if len(scene_zones) != 5 or any(not all(item.get(k) for k in ("label", "date", "time", "zone"))
+                                        for item in scene_zones):
+            raise MediaFactError("Required five time-zone start values are missing.")
+        _block(draw, "FIRST SESSION • LOCAL START TIMES", (85, text_top, 910, 50),
+               colors["gold"], brand, warnings, 28, 19, "headline", align="center", required=True)
+        for index, zone in enumerate(scene_zones):
+            row_y = text_top + 100 + index * 112
+            draw.line((115, row_y + 85, 965, row_y + 85), fill=colors["sage"], width=2)
+            _block(draw, zone["label"], (120, row_y + 10, 255, 55), ink, brand, warnings,
+                   30, 20, "headline", spacing=4, required=True)
+            value = zone["date"] + "  " + zone["time"] + "  " + zone["zone"]
+            _block(draw, value, (390, row_y + 10, 555, 55), ink, brand, warnings,
+                   29, 19, "body", spacing=4, align="right", required=True)
+    else:
+        _block(draw, scene.get("text", ""), (78, text_top, 924, 720), ink, brand, warnings,
+               74, 28, "serif" if pack.get("kind") == "news" else "headline", spacing=14,
+               align="center", required=bool(scene.get("fact")))
     draw.line((170, 1240, 910, 1240), fill=colors["gold"], width=4)
     note = ("READ • REFLECT • RESPOND" if pack.get("kind") == "news"
             else "LEARN • PRACTISE • GROW")
@@ -416,7 +592,9 @@ def _render_video_scene(pack, scene, path, index, total, brand, colors, warnings
 
 def _render(pack, path, height, brand, warnings):
     colors = _palette(brand, warnings)
-    if pack.get("kind") == "batch":
+    if pack.get("kind") == "batch" and pack.get("time_zones") and not pack.get("_carousel_slide"):
+        _render_batch_feature(pack, path, height, brand, colors, warnings)
+    elif pack.get("kind") == "batch":
         _render_batch(pack, path, height, brand, colors, warnings)
     else:
         _render_news(pack, path, height, brand, colors, warnings)
@@ -438,8 +616,12 @@ def render_media(pack: dict, out_dir: Path, config: dict, make_video: bool = Fal
         path = out_dir / filename
         _render(pack, path, height, brand, result["warnings"])
         result["images"].append(str(path))
+    if pack.get("kind") == "batch" and pack.get("learning_experience", {}).get("learning_points"):
+        path = out_dir / "learning-experience.png"
+        _render_learning(pack, path, brand, _palette(brand, result["warnings"]), result["warnings"])
+        result["images"].append(str(path))
     for index, content in enumerate((pack.get("carousel_slides") or [])[:6]):
-        slide = dict(pack, **content)
+        slide = dict(pack, **content, _carousel_slide=True)
         path = out_dir / f"carousel-{index + 1:02d}.png"
         _render(slide, path, 1350, brand, result["warnings"])
         result["images"].append(str(path))
