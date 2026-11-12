@@ -282,7 +282,8 @@ def _render_news(pack, path, height, brand, colors, warnings):
     body_top = _header(image, draw, brand, colors, warnings, dark=False)
     footer_y = _contact_footer(image, draw, brand, colors, warnings, dark=False)
 
-    eyebrow = "INDUSTRY NEWS" if pack.get("subtitle", "").lower().startswith("coaching") else "RESEARCH INSIGHT"
+    eyebrow = pack.get("eyebrow") or ("INDUSTRY NEWS" if pack.get("subtitle", "").lower().startswith("coaching")
+                                      else "RESEARCH INSIGHT")
     _block(draw, eyebrow, (70, body_top, 440, 38), colors["coral"], brand, warnings,
            24, 17, "headline", spacing=3)
     draw.rounded_rectangle((754, body_top - 2, 1004, body_top + 47), radius=22,
@@ -309,7 +310,7 @@ def _render_news(pack, path, height, brand, colors, warnings):
     draw.rounded_rectangle((70, content_top, 1010, content_top + summary_h), radius=28,
                            fill=colors["paper"], outline=colors["sage"], width=2)
     draw.rectangle((70, content_top, 81, content_top + summary_h), fill=colors["gold"])
-    _block(draw, "WHAT CHANGED", (108, content_top + 30, 260, 34), colors["coral"],
+    _block(draw, str(pack.get("summary_label") or "WHAT CHANGED"), (108, content_top + 30, 260, 34), colors["coral"],
            brand, warnings, 20, 15, "headline", spacing=3)
     _block(draw, summary, (108, content_top + 82, 852, summary_h - 108), colors["ink"],
            brand, warnings, 36 if height > 1500 else 31, 21, "body", spacing=12)
@@ -425,7 +426,7 @@ def _render_batch_feature(pack, path, height, brand, colors, warnings):
                (105, panel_top + 100, 860, panel_bottom - panel_top - 130), colors["ink"],
                brand, warnings, 30, 20, "body", spacing=9, required=True)
     draw.rounded_rectangle((70, cta_y, 620, cta_y + 78), radius=8, fill=colors["forest"])
-    _block(draw, "EXPLORE THE PROGRAMME", (95, cta_y + 23, 500, 35), colors["white"],
+    _block(draw, str(pack.get("cta_button") or "EXPLORE THE PROGRAMME"), (95, cta_y + 23, 500, 35), colors["white"],
            brand, warnings, 24, 17, "headline", spacing=3, align="center")
     _block(draw, (brand.get("website") or "adhigamavenue.com").upper(),
            (660, cta_y + 27, 350, 30), colors["forest"], brand, warnings,

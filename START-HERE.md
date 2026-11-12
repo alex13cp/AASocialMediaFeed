@@ -216,7 +216,37 @@ Logs are in logs/YYYY-MM-DD.log. Exit 0 means a check/draft completed; 2 means i
 
 ## 7. Your daily routine
 
-Open the latest pack, read the source/batch evidence, check all four captions and preview the full media. Recheck prices, times, availability and links before manual publication. Post news through a WhatsApp Channel/Status or an appropriate opted-in direct audience. Then record each post URL in posted-links.txt.
+Open the latest pack, read the source/batch evidence, check all four captions and preview the full media. Recheck prices, times, availability and links before manual publication. Post news through a WhatsApp Channel/Status or an appropriate opted-in direct audience. Then record each post URL in posted-links.txt. After 7 days, add the reach, link clicks and enquiries on the same line.
+
+## 8. How the campaign works
+
+You run the same single command. The kit decides what to say each day.
+
+**Cohort countdown.** A batch post changes its message based on how many days remain before the cohort starts. `preview.html` shows the current stage.
+
+| Days before start | Stage | What the post does |
+|---|---|---|
+| 35 or more | launch | Announces the cohort |
+| 15–34 | proof | Shows how the learning works |
+| 11–14 | consider | Answers doubts, myth versus fact |
+| 4–10 | countdown | "Starts in N days" |
+| 0–3 | final | "Starts tomorrow", "starts today" |
+
+Hooks rotate by date so posts don't repeat. Every sentence is a fixed, reviewable line or a fact taken from approved data.
+
+**One next step.** Every post ends with the action set in `lead_capture` in config.json. By default that's a WhatsApp chat link with the word LEVEL1. Open the link once to check it reaches the right WhatsApp account. To change the action, edit `text`, `url` and `button`.
+
+**Tracking.** Every link to your own website gets UTM tags: the platform, `organic_social`, the campaign name and the pack's tracking code, such as `2026-11-13_batch-v01`. Your website analytics then show which post brought each visitor. WhatsApp links get a short code instead. For example, an enquiry message reading "LEVEL1 (IG-1113)" came from the Instagram post of 13 November. Links to news sources are never changed.
+
+**Full cohorts as proof.** When the database marks a future cohort as full, `-CheckOnly` prints an approvable sentence such as "Our 15 Nov 2026 cohort is full." To use it, add it as `social_proof_text` in an event's approval in batch-approvals.json. This changes the approval, so that event's next pack is a new version.
+
+**Content bank.** content-bank.json holds evergreen posts: FAQs, myth versus fact, trainer views and learner stories. An item is used only when its `"approved"` is `true`.
+- On a news day with no qualifying news, the kit uses the least recently used approved item instead of stopping.
+- To post bank items on fixed weekdays without calling the API, list those days in `content_bank.days` (Monday=0).
+- Items that contain "TEMPLATE" are never used.
+- Learner stories need the learner's written consent and a genuine quotation.
+
+**News filter.** Job adverts and vacancies on the allowed sites are skipped. The words used are in `news.exclude_keywords`.
 
 Do not automatically put generated drafts into SocialPosts or SocialPostPlatforms: the existing application's publishing behavior has not been inspected. This kit has no publishing action and no database write operation.
 

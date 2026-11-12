@@ -40,3 +40,17 @@
 - Fact cards carry their own labels. This fixes a carousel bug: the fee slide labelled the price "EASTERN TIME", and the news source slide put the publication date in the question box.
 - Dates, prices, credential lines and contact details that do not fit now block the pack (`blocked_do_not_post`, exit code 1) instead of being cut short. A video fact that does not fit leaves the video pending.
 - 49 offline tests passed under Python 3.12 with pillow 13.0.0 and tzdata 2026.6. A Saturday batch demo carousel was rendered and checked by eye. The installed E: kit, live SQL and FFmpeg encoding were not exercised.
+
+## Campaign system — 13 November 2026
+
+- Synced the changes made directly in the installed kit into git first. Two tests no longer matched that code (early-bird labels, cohort name), so they were updated.
+- Added campaign.py, with:
+  - cohort countdown stages and rotating hooks
+  - one configurable lead call-to-action
+  - UTM tags on own-site links and source codes on WhatsApp links
+  - a results log in posted-links.txt
+  - suggestions for full cohorts as social proof
+  - an approved evergreen content bank used when no news qualifies
+- The news filter now skips job adverts and vacancies.
+- 68 offline tests passed. A countdown-stage batch demo and a myth-vs-fact bank post were rendered and checked by eye with no warnings.
+- Not verified: whether +91 90227 25030 receives WhatsApp messages, and whether the website analytics records UTM tags.

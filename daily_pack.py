@@ -11,6 +11,7 @@ import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from batch_data import fetch_batches, validate_batch, batch_fingerprint, batch_settings, BatchDataError
+import campaign
 from media import MediaFactError
 from news import research, select_story, NewsError
 
@@ -113,7 +114,10 @@ def fee_presentation(row):
             "current": current, "original": " / ".join(original_parts),
             "is_early_bird": early}
 
-def batch_copy(row, approval, day, demo, learning=None):
+def next_step_line(lead, prefix="Next step"):
+    return f"{prefix}: {lead['text']}: {lead['url']}\n" if lead else ""
+
+def batch_copy(row, approval, day, demo, learning=None, config=None):
     start = local_start(row)
     india = start.astimezone(ZoneInfo("Asia/Kolkata"))
     et = start.strftime("%d %b %Y, %I:%M %p %Z")
@@ -127,13 +131,18 @@ def batch_copy(row, approval, day, demo, learning=None):
     # Accreditation wording is a reviewed claim: it comes from the approval, never a hard-coded default.
     eyebrow = approval.get("eyebrow_text") or "UPCOMING COHORT"
     subtitle = approval.get("subtitle_text") or "Coach education for professionals"
-    hooks = {
-        1: "Could coach education be your next professional learning step?",
-        3: "Explore the learning experience before choosing your coach education programme.",
-        5: "Does the next Level 1 batch fit your schedule?",
-    }
-    hook = hooks.get(day.weekday(), hooks[1])
     cohort_name = str(row.get("batch_name") or "").strip()
+    # The message follows the cohort's countdown: announce, prove, answer doubts, count down.
+    stage = campaign.cohort_stage((india.date() - day).days, day)
+    words = {"program": "Level 1", "cohort": cohort_name or "next Level 1 cohort",
+             "days": stage["days_left"], "start_date": india.strftime("%d %B").lstrip("0"),
+             "when": campaign.when_text(stage["days_left"]),
+             "when_upper": campaign.when_text(stage["days_left"]).upper()}
+    hook = campaign.fill(stage["hook"], **words)
+    angle = campaign.fill(stage["angle"], **words)
+    proof = str(approval.get("social_proof_text") or "").strip()
+    proof_line = proof + " " if proof else ""
+    lead = campaign.lead_capture(config)
     cohort_line = f"Cohort: {cohort_name}\n" if cohort_name else ""
     fee_text = ("Early-bird fee" if offer["is_early_bird"] else "Current fee") + ": " + price
     if offer["original"]:
@@ -144,11 +153,13 @@ def batch_copy(row, approval, day, demo, learning=None):
     learning_copy = "\n".join("• " + str(point) for point in points)
     learning_section = ("\n\nWhat you'll learn and how:\n" + learning_copy +
                         "\n" + str(learning.get("delivery", ""))) if learning_copy else ""
+    next_step = next_step_line(lead)
+    instagram_step = next_step or "DM LEVEL1 for programme details. "
     captions = {
-        "linkedin": f"{hook}\n\nProfessionals bring different backgrounds to their coaching journey.{learning_section}\n\n{facts}\n\n{credential}\n\nProgramme details: {url}",
-        "instagram": f"{hook}{learning_section}\n\n{facts}\n\n{credential}\n\nDM LEVEL1 for programme details. Programme page: {url}",
-        "facebook": f"{hook}{learning_section}\n\n{facts}\n\n{credential}\n\nDetails: {url}",
-        "whatsapp": f"Adhigam Avenue | Level 1 programme{learning_section}\n\n{facts}\n\n{credential}\n\nDetails and enquiries: {url}",
+        "linkedin": f"{hook}\n\n{proof_line}{angle}{learning_section}\n\n{facts}\n\n{credential}\n\n{next_step}Programme details: {url}",
+        "instagram": f"{hook}\n\n{proof_line}{angle}{learning_section}\n\n{facts}\n\n{credential}\n\n{instagram_step}Programme page: {url}",
+        "facebook": f"{hook}\n\n{proof_line}{angle}{learning_section}\n\n{facts}\n\n{credential}\n\n{next_step}Details: {url}",
+        "whatsapp": f"Adhigam Avenue | Level 1 programme\n{hook}\n\n{proof_line}{angle}{learning_section}\n\n{facts}\n\n{credential}\n\n{next_step}Details and enquiries: {url}",
     }
     if demo:
         captions = {k: "DEMO — DO NOT POST; SAMPLE DATA ONLY\n\n" + v for k, v in captions.items()}
@@ -159,7 +170,10 @@ def batch_copy(row, approval, day, demo, learning=None):
         f"{item['label']}: {item['date']} {item['time']} {item['zone']}" for item in zones)
     pack = {
         "kind": "batch", "demo": demo, "title": cohort_name or "Your next step in coaching",
-        "headline": "Build the craft.\nGrow as a coach.",
+        "headline": campaign.fill(stage["headline"], **words),
+        "cta_button": (lead or {}).get("button") if stage["name"] in ("launch", "proof", "consider") and (lead or {}).get("button")
+                      else campaign.fill(stage["button"], **words),
+        "stage": stage["name"], "days_left": stage["days_left"],
         "creative_subtitle": ("Learn through practice, feedback and meaningful conversations."
                               if learning else "Explore a professional pathway in coach education."),
         "cohort_name": cohort_name,
@@ -169,7 +183,7 @@ def batch_copy(row, approval, day, demo, learning=None):
         "learning_experience": learning,
         "eyebrow": eyebrow, "subtitle": subtitle,
         "fact_cards": schedule_cards + [fee_card],
-        "cta": "Explore the programme and ask about fit.",
+        "cta": lead["text"] if lead else "Explore the programme and ask about fit.",
         "source_credit": "Programme details at adhigamavenue.com",
         "review_label": "DEMO — NOT FOR POSTING" if demo else "",
         "video_scenes": [
@@ -195,13 +209,16 @@ def batch_copy(row, approval, day, demo, learning=None):
                 {"label": "CREDENTIAL PATHWAY", "value": credential}]}]
     return pack, captions
 
-def news_copy(story, day, demo):
+def news_copy(story, day, demo, config=None):
     report = f"{story['summary']}\n\nSource: {story['publisher']}, {story['published_at']}\n{story['url']}"
+    # News builds trust; one soft, trackable next step keeps interested readers in the funnel.
+    lead = campaign.lead_capture(config)
+    soft = f"\n\nExploring coach education? {lead['text']}: {lead['url']}" if lead else ""
     captions = {
-        "linkedin": f"{story['title']}\n\n{report}\n\nAdhigam Avenue's reflection: {story['why_it_matters']}\n\n{story['question']}",
-        "instagram": f"{story['title']}\n\n{story['summary']}\n\n{story['question']}\n\nSource: {story['publisher']}, {story['published_at']}. Add the original link to the accompanying Story: {story['url']}",
-        "facebook": f"{story['title']}\n\n{report}\n\nA question from Adhigam Avenue: {story['question']}",
-        "whatsapp": f"Coaching {story['kind']}\n\n{story['summary']}\n\n{story['question']}\n\n{story['publisher']} | {story['published_at']}\n{story['url']}",
+        "linkedin": f"{story['title']}\n\n{report}\n\nAdhigam Avenue's reflection: {story['why_it_matters']}\n\n{story['question']}{soft}",
+        "instagram": f"{story['title']}\n\n{story['summary']}\n\n{story['question']}\n\nSource: {story['publisher']}, {story['published_at']}. Add the original link to the accompanying Story: {story['url']}{soft}",
+        "facebook": f"{story['title']}\n\n{report}\n\nA question from Adhigam Avenue: {story['question']}{soft}",
+        "whatsapp": f"Coaching {story['kind']}\n\n{story['summary']}\n\n{story['question']}\n\n{story['publisher']} | {story['published_at']}\n{story['url']}{soft}",
     }
     if demo:
         captions = {k: "DEMO — DO NOT POST; SAMPLE STORY\n\n" + v for k, v in captions.items()}
@@ -229,6 +246,47 @@ def news_copy(story, day, demo):
              "summary": f"{story['publisher']} | {story['published_at']}\nFull source link in the caption."}]
     return pack, captions
 
+def evergreen_copy(item, day, demo, config=None):
+    """An approved content-bank post (FAQ, myth vs fact, trainer view, learner story)."""
+    lead = campaign.lead_capture(config)
+    site = str((config or {}).get("brand", {}).get("website") or "adhigamavenue.com")
+    url = item.get("url") or ("https://" + site.removeprefix("https://").strip("/") + "/")
+    label = campaign.BANK_LABELS.get(item["type"], "Coaching insight")
+    body = f"{item['title']}\n\n{item['summary']}\n\n{item['why_it_matters']}\n\n{item['question']}"
+    next_step = next_step_line(lead)
+    captions = {
+        "linkedin": f"{body}\n\n{next_step}Programme details: {url}",
+        "instagram": f"{body}\n\n{next_step or 'DM LEVEL1 for programme details. '}Programme page: {url}",
+        "facebook": f"{body}\n\n{next_step}Details: {url}",
+        "whatsapp": f"Adhigam Avenue | {label}\n\n{body}\n\n{next_step}Details: {url}",
+    }
+    if demo:
+        captions = {k: "DEMO — DO NOT POST; SAMPLE CONTENT\n\n" + v for k, v in captions.items()}
+    pack = {
+        "kind": "news", "demo": demo, "title": item["title"], "eyebrow": label.upper(),
+        "subtitle": label, "summary": item["summary"], "question": item["question"],
+        "summary_label": campaign.SUMMARY_LABELS.get(item["type"], "THE INSIGHT"),
+        "cta": lead["text"] if lead else "Explore the programme and ask about fit.",
+        "source_credit": "Adhigam Avenue",
+        "review_label": "DEMO — NOT FOR POSTING" if demo else "",
+        "video_scenes": [
+            {"text": item["title"], "duration": 6},
+            {"text": item["summary"], "duration": 9},
+            {"text": item["why_it_matters"], "duration": 9},
+            {"text": item["question"], "duration": 6},
+        ],
+    }
+    if day.weekday() in CAROUSEL_DAYS:
+        pack["carousel_slides"] = [
+            {"title": item["title"], "summary": item["summary"], "question": ""},
+            {"title": "Why this matters", "summary": item["why_it_matters"], "question": ""},
+            {"title": "A question to consider", "summary": item["question"], "question": ""}]
+    return pack, captions
+
+def is_full(row):
+    status = " ".join(str(row.get("event_status") or "").casefold().split())
+    return bool(re.search(r"\b(?:full|sold out|waitlist)\b", status))
+
 def batch_review(rows, approvals, now, demo=False, expected_starts=None):
     reviews, pending = [], {}
     expected_starts = expected_starts or {}
@@ -244,6 +302,19 @@ def batch_review(rows, approvals, now, demo=False, expected_starts=None):
             "eyebrow_text": "", "subtitle_text": "",
             "source_fingerprint": batch_fingerprint(row),
         }
+    # A full cohort is genuine proof of demand, but it is used only once a reviewer
+    # copies the sentence into an approval's social_proof_text.
+    today = now.astimezone(ZoneInfo("Asia/Kolkata")).date()
+    def india_start(row):
+        try:
+            return local_start(row).astimezone(ZoneInfo("Asia/Kolkata"))
+        except (TypeError, ValueError, KeyError):
+            return None
+    suggestions = campaign.social_proof_suggestions(rows, is_full, india_start, today)
+    for entry in pending.values():
+        entry["social_proof_text"] = ""
+    if suggestions:
+        pending["_suggested_social_proof_text"] = suggestions
     state_dir = ROOT / "state" / "demo" if demo else ROOT / "state"
     write_json(state_dir / "latest-batch-review.json", reviews)
     write_json(state_dir / "batch-approvals.pending.json", pending)
@@ -251,6 +322,14 @@ def batch_review(rows, approvals, now, demo=False, expected_starts=None):
 
 def save_pack(folder, pack, captions, inputs, config, args):
     folder.mkdir(parents=True, exist_ok=False)
+    # Every own-site and WhatsApp link carries this pack's code, so visits and
+    # enquiries can be traced to the platform and post that produced them.
+    content_id = f"{folder.parent.name}_{folder.name}"
+    hosts = campaign.tracked_hosts(config)
+    captions = {platform: campaign.track_caption(text, platform, content_id,
+                                                 str(config.get("campaign") or "level1-acc"), hosts)
+                for platform, text in captions.items()}
+    pack["tracking_code"] = content_id
     write_json(folder / "verified-inputs.json", inputs)
     write_json(folder / "creative-brief.json", pack)
     for platform, caption in captions.items():
@@ -279,10 +358,16 @@ def save_pack(folder, pack, captions, inputs, config, args):
         "- Distinguish Level 1 programme completion from the individual ACC credential.\n"
         "- Read every platform caption and preview the full graphic/video.\n"
         "- Check media-status.json for the audio and opening details; the generated MP4 is not a trainer recording.\n"
-        "- Post manually. Then record the post URLs in posted-links.txt.\n"
+        "- Open the next-step link once to check it works; keep the tracking tags in every link.\n"
+        "- Post manually. Then record the post URLs in posted-links.txt, and add results after 7 days.\n"
         "- If facts changed, rerun; changed batch facts require updating the approval fingerprint.\n")
     (folder / "REVIEW.md").write_text(review, encoding="utf-8")
-    (folder / "posted-links.txt").write_text("LinkedIn:\nInstagram:\nFacebook:\nWhatsApp:\n", encoding="utf-8")
+    (folder / "posted-links.txt").write_text(campaign.results_log(content_id), encoding="utf-8")
+    if pack.get("stage"):
+        stage_note = (f"<p><b>Campaign stage:</b> {html.escape(pack['stage'])} · "
+                      f"{pack['days_left']} days to the cohort start · tracking code {html.escape(content_id)}</p>")
+    else:
+        stage_note = f"<p><b>Tracking code:</b> {html.escape(content_id)}</p>"
     sections = "".join("<h2>" + p.title() + "</h2><pre>" + html.escape(captions[p]) + "</pre>" for p in PLATFORMS)
     previews = []
     for filename, label in (("feed.png", "Feed post"), ("story.png", "Story / reel cover"),
@@ -298,7 +383,7 @@ def save_pack(folder, pack, captions, inputs, config, args):
             '.media{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}figure{margin:0}img{max-width:390px;max-height:690px}'
             'figcaption{margin:8px 0 20px;font-weight:700}video{width:390px;max-height:690px;background:#071a20}h1{font:700 44px Georgia,serif}'
             'h2{margin-top:38px}</style><h1>Daily review pack</h1><p>Manual review required. No posts have been sent.</p>'
-            + image_block + sections)
+            + stage_note + image_block + sections)
     (folder / "preview.html").write_text(page, encoding="utf-8")
     return media
 
@@ -356,6 +441,9 @@ def run(args):
         if args.check_only:
             print(f"OK: Read {len(rows)} batch records. Review state/latest-batch-review.json.")
             print("INFO: Fill approved entries in batch-approvals.json using state/batch-approvals.pending.json.")
+            state_dir = ROOT / "state" / "demo" if demo else ROOT / "state"
+            for sentence in read_json(state_dir / "batch-approvals.pending.json", {}).get("_suggested_social_proof_text", []):
+                print("INFO: Approvable proof: \"" + sentence + "\" Add it as social_proof_text in an approval to use it.")
             return 0
         if demo:
             row = next((r for r in rows if r["event_id"] == 9), rows[0])
@@ -380,15 +468,29 @@ def run(args):
                                       "rule": "Tuesday/Thursday nearest; Saturday second nearest"},
                   "demo": demo, "retrieved_at": now.isoformat()}
         input_key = fingerprint({"batch": row, "marketing": approval, "learning": learning, "kind": kind})
-        pack, captions = batch_copy(row, approval, today, demo, learning)
+        pack, captions = batch_copy(row, approval, today, demo, learning, config)
     else:
+        bank_settings = config.get("content_bank") or {}
+        bank = read_json(ROOT / str(bank_settings.get("path") or "content-bank.json"), [])
+        bank = bank if isinstance(bank, list) else []
+        bank_ids = history.setdefault("bank_ids", [])
+        prior_inputs = read_json(Path(previous["folder"]) / "verified-inputs.json", {}) if previous else {}
+        prior_inputs = prior_inputs if isinstance(prior_inputs, dict) else {}
+        story = bank_item = None
         if demo:
             candidates = read_json(ROOT / "sample" / "news.json", [])
             evidence = {"demo": True, "human_verification_required": True}
             story = candidates[0]
+        elif previous and args.refresh and isinstance(prior_inputs.get("evergreen"), dict):
+            # Refresh keeps the same approved evergreen item, if it is still approved.
+            prior_id = prior_inputs["evergreen"].get("id")
+            bank_item = next((item for item in bank if isinstance(item, dict) and item.get("id") == prior_id
+                              and item.get("approved") is True), None)
+            if bank_item is None:
+                print("WARN: The previous content-bank item is no longer approved. Approve it again or run without -Refresh.")
+                return 2
         elif previous and args.refresh:
-            prior_inputs = read_json(Path(previous["folder"]) / "verified-inputs.json", {})
-            prior_story = prior_inputs.get("story") if isinstance(prior_inputs, dict) else None
+            prior_story = prior_inputs.get("story")
             candidates = [prior_story] if isinstance(prior_story, dict) else []
             evidence = {"method": "refreshed previously verified input",
                         "previous_pack": previous["folder"],
@@ -399,19 +501,30 @@ def run(args):
             if story is None:
                 print("WARN: Previous news input is no longer eligible. Add a verified item to news-inbox.json; no news invented.")
                 return 2
-        else:
+        elif today.weekday() in (bank_settings.get("days") or []):
+            # Chosen weekdays use an approved evergreen post instead of news (no research cost).
+            bank_item = campaign.pick_bank_item(bank, bank_ids)
+        if story is None and bank_item is None and not (previous and args.refresh):
             if args.no_ai or not config.get("ai", {}).get("enabled", False):
                 candidates = read_json(ROOT / "news-inbox.json", [])
                 evidence = {"method": "manually maintained inbox", "human_verification_required": True}
             else:
                 candidates, evidence = research(config, today, TOPICS.get(today.weekday(), "professional coaching"), history["used_urls"])
             story = select_story(candidates, config, today, history["used_urls"])
-        if story is None:
-            print("WARN: No qualifying unused news source. Add a verified item to news-inbox.json or retry research; no news invented.")
+            if story is None and not demo:
+                # No qualifying news: fall back to the approved evergreen bank, never invented news.
+                bank_item = campaign.pick_bank_item(bank, bank_ids)
+        if bank_item is not None:
+            inputs = {"evergreen": bank_item, "demo": demo, "retrieved_at": now.isoformat()}
+            input_key = fingerprint({"evergreen": bank_item})
+            pack, captions = evergreen_copy(bank_item, today, demo, config)
+        elif story is None:
+            print("WARN: No qualifying unused news source and no approved content-bank item. Add a verified item to news-inbox.json or approve items in content-bank.json; no news invented.")
             return 2
-        inputs = {"story": story, "research": evidence, "demo": demo, "retrieved_at": now.isoformat()}
-        input_key = fingerprint(story)
-        pack, captions = news_copy(story, today, demo)
+        else:
+            inputs = {"story": story, "research": evidence, "demo": demo, "retrieved_at": now.isoformat()}
+            input_key = fingerprint(story)
+            pack, captions = news_copy(story, today, demo, config)
     pack["weekday"] = today.weekday()
     if previous and previous.get("input_key") == input_key and not args.refresh:
         print("OK: Existing review pack: " + previous["folder"])
@@ -424,7 +537,9 @@ def run(args):
     folder = day_folder / f"{kind}-v{version:02d}"
     manifest = {"status": "draft_created", "publish_approved": False, "mode": args.mode,
                 "date": today.isoformat(), "kind": kind, "input_key": input_key,
-                "created_at": datetime.now(timezone.utc).isoformat()}
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "campaign": {"stage": pack.get("stage") or ("evergreen" if "evergreen" in inputs else "news"),
+                             "tracking_code": f"{today.isoformat()}_{folder.name}"}}
     try:
         media = save_pack(folder, pack, captions, inputs, config, args)
     except MediaFactError as exc:
@@ -436,8 +551,10 @@ def run(args):
     write_json(folder / "manifest.json", manifest)
     history["slots"][slot] = {"folder": str(folder), "input_key": input_key,
                               "event_id": inputs.get("batch", {}).get("event_id")}
-    if kind == "news" and not demo:
-        history["used_urls"] = (history["used_urls"] + [story["url"]])[-120:]
+    if kind == "news" and not demo and "story" in inputs:
+        history["used_urls"] = (history["used_urls"] + [inputs["story"]["url"]])[-120:]
+    if "evergreen" in inputs:
+        history["bank_ids"] = (history.get("bank_ids", []) + [inputs["evergreen"]["id"]])[-60:]
     if kind == "batch":
         history["batch_ids"] = (history["batch_ids"] + [row["event_id"]])[-30:]
     write_json(state_path, history)

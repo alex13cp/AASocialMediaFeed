@@ -2,6 +2,18 @@
   "campaign": "level1-acc",
   "timezone": "Asia/Kolkata",
   "language": "English",
+  "lead_capture": {
+    "text": "WhatsApp LEVEL1 to +91 90227 25030 for programme details",
+    "url": "https://wa.me/919022725030?text=LEVEL1",
+    "button": "WHATSAPP LEVEL1"
+  },
+  "tracking": {
+    "extra_hosts": []
+  },
+  "content_bank": {
+    "path": "content-bank.json",
+    "days": []
+  },
   "sql": {
     "server": "sql1003.site4now.net",
     "database": "db_acdd48_adhigamavenue",
@@ -35,6 +47,17 @@
       "itaaworld.com",
       "eatanews.org",
       "anlp.org"
+    ],
+    "exclude_keywords": [
+      "vacancy",
+      "vacancies",
+      "job opening",
+      "we are hiring",
+      "we're hiring",
+      "join our team",
+      "career opportunit",
+      "recruiting for",
+      "recruits"
     ]
   },
   "brand": {

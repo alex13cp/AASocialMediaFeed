@@ -88,7 +88,8 @@ class PackTests(unittest.TestCase):
         approval={"approved_credential_text":"Approved credential wording."}
         pack,_=app.batch_copy(row,approval,date(2026,10,31),False)  # Saturday
         slides={slide["title"]:slide["fact_cards"] for slide in pack["carousel_slides"]}
-        self.assertEqual([c["label"] for c in slides["Review the fee"]],["CURRENT FEE","INCLUDES"])
+        # The sample status names an active early price, so the full fee is shown alongside it.
+        self.assertEqual([c["label"] for c in slides["Review the fee"]],["EARLY BIRD FEE","FULL FEE","INCLUDES"])
         self.assertEqual(slides["Review the fee"][0]["value"],"USD 1,350 / INR 135,499")
         self.assertEqual([c["label"] for c in slides["Check the schedule"]],["EASTERN TIME","INDIA TIME"])
         self.assertEqual(slides["Understand the pathway"][0]["value"],"Approved credential wording.")
@@ -100,6 +101,76 @@ class PackTests(unittest.TestCase):
         self.assertEqual(pack["summary"],story["summary"])
         self.assertTrue(all(slide["question"]=="" for slide in pack["carousel_slides"]))
         self.assertIn(story["publisher"],pack["carousel_slides"][-1]["summary"])
+
+    def approve_event_9(self):
+        row=json.loads((self.root/"sample"/"batches.json").read_text())[0]
+        approved={"mapping_verified":True,"registration_open":True,
+                  "registration_url":"https://adhigamavenue.com/Home/ICFLevel1ACCProgram",
+                  "schedule_text":"Approved schedule","approved_credential_text":"Approved credential wording.",
+                  "social_proof_text":"Our 15 Nov 2026 cohort is full.",
+                  "source_fingerprint":batch_fingerprint(row)}
+        (self.root/"batch-approvals.json").write_text(json.dumps({"9":approved}))
+        return row
+
+    def test_batch_pack_has_countdown_stage_lead_and_tracked_links(self):
+        row=self.approve_event_9()
+        self.args.mode="live"; self.args.date=None; self.args.kind="batch"
+        with patch.object(app,"ROOT",self.root), patch.object(app,"datetime",FrozenTime), patch.object(app,"fetch_batches",return_value=[row]):
+            self.assertEqual(app.run(self.args),0)
+        folder=next((self.root/"packs").rglob("manifest.json")).parent
+        manifest=json.loads((folder/"manifest.json").read_text())
+        self.assertEqual(manifest["campaign"]["stage"],"proof")  # 29 Oct -> 22 Nov is 24 days
+        self.assertEqual(manifest["campaign"]["tracking_code"],"2026-10-29_batch-v01")
+        linkedin=(folder/"linkedin.txt").read_text(encoding="utf-8")
+        self.assertIn("utm_source=linkedin",linkedin)
+        self.assertIn("utm_content=2026-10-29_batch-v01",linkedin)
+        self.assertIn("LEVEL1+%28LI-1029%29",linkedin)
+        self.assertIn("Our 15 Nov 2026 cohort is full.",linkedin)
+        self.assertIn("Next step: WhatsApp LEVEL1",linkedin)
+        self.assertIn("utm_source=whatsapp",(folder/"whatsapp.txt").read_text(encoding="utf-8"))
+        self.assertIn("2026-10-29_batch-v01",(folder/"posted-links.txt").read_text(encoding="utf-8"))
+        self.assertIn("Campaign stage:</b> proof",(folder/"preview.html").read_text(encoding="utf-8"))
+
+    def test_countdown_stage_changes_hook_and_button(self):
+        row=json.loads((self.root/"sample"/"batches.json").read_text())[0]
+        config=json.loads((self.root/"config.json").read_text())
+        pack,captions=app.batch_copy(row,{},date(2026,11,15),False,None,config)  # 7 days before 22 Nov
+        self.assertEqual(pack["stage"],"countdown")
+        self.assertEqual(pack["cta_button"],"STARTS IN 7 DAYS · ENQUIRE NOW")
+        self.assertEqual(pack["headline"],"Starts in 7 days.")
+        self.assertNotIn("{",captions["linkedin"])
+        launch,_=app.batch_copy(row,{},date(2026,10,1),False,None,config)
+        self.assertEqual((launch["stage"],launch["cta_button"]),("launch","WHATSAPP LEVEL1"))
+
+    def write_bank(self, approved=True):
+        item={"id":"faq-1","type":"faq","approved":approved,"title":"What is mentor coaching?",
+              "summary":"Feedback on your coaching.","why_it_matters":"Feedback grows skills.",
+              "question":"What feedback would help you most?"}
+        (self.root/"content-bank.json").write_text(json.dumps([item]))
+
+    def test_news_day_without_news_falls_back_to_approved_bank_item(self):
+        self.args.mode="live"; self.args.date=None; self.args.kind="news"
+        (self.root/"news-inbox.json").write_text("[]")
+        self.write_bank(approved=False)
+        with patch.object(app,"ROOT",self.root), patch.object(app,"datetime",FrozenTime):
+            self.assertEqual(app.run(self.args),2)
+            self.write_bank(approved=True)
+            self.assertEqual(app.run(self.args),0)
+        folder=next((self.root/"packs").rglob("manifest.json")).parent
+        self.assertEqual(json.loads((folder/"verified-inputs.json").read_text())["evergreen"]["id"],"faq-1")
+        self.assertEqual(json.loads((folder/"creative-brief.json").read_text())["eyebrow"],"COACHING FAQ")
+        self.assertEqual(json.loads((self.root/"state"/"history.json").read_text())["bank_ids"],["faq-1"])
+        self.assertIn("utm_source=linkedin",(folder/"linkedin.txt").read_text(encoding="utf-8"))
+
+    def test_bank_day_uses_bank_without_research(self):
+        self.args.mode="live"; self.args.date=None; self.args.kind="news"; self.args.no_ai=False
+        self.write_bank()
+        config=json.loads((self.root/"config.json").read_text())
+        config["content_bank"]["days"]=[3]  # FrozenTime is a Thursday
+        (self.root/"config.json").write_text(json.dumps(config))
+        with patch.object(app,"ROOT",self.root), patch.object(app,"datetime",FrozenTime), patch.object(
+                app,"research",side_effect=AssertionError("bank day must not call the API")):
+            self.assertEqual(app.run(self.args),0)
 
     def test_truncated_fact_blocks_pack_without_recording_history(self):
         with patch.object(app,"ROOT",self.root), patch.object(app,"save_pack",side_effect=MediaFactError("Required fact did not fit.")):
@@ -140,6 +211,12 @@ class NewsTests(unittest.TestCase):
         for field,value in (("published_at","2027-01-01"),("published_at","2020-01-01"),("publication_date_verified",False)):
             bad=dict(self.story); bad[field]=value
             self.assertIsNone(select_story([bad],self.config,date(2026,10,29)))
+    def test_job_adverts_are_not_news(self):
+        for field,value in (("title","EMCC Global recruits support for accreditation services"),
+                            ("url","https://emccglobal.org/news/vacancy-accreditation-coordinator/")):
+            bad=dict(self.story); bad[field]=value
+            self.assertIsNone(select_story([bad],self.config,date(2026,10,29)))
+
     def test_url_tracking_does_not_defeat_dedup(self):
         used=[self.story["url"]+"?utm_source=linkedin"]
         self.assertIsNone(select_story([self.story],self.config,date(2026,10,29),used))

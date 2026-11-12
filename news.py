@@ -8,6 +8,9 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 class NewsError(RuntimeError):
     pass
 
+DEFAULT_EXCLUDE = ("vacancy", "vacancies", "job opening", "we are hiring", "we're hiring",
+                   "join our team", "career opportunit", "recruiting for", "recruits")
+
 def canonical_url(url):
     p = urlsplit(url)
     query = [(k, v) for k, v in parse_qsl(p.query) if not k.lower().startswith("utm_")]
@@ -42,6 +45,10 @@ def select_story(stories, config, today, used_urls=()):
             continue
         age = (today - published).days
         if age < 0 or age > int(config["news"].get("fallback_days", 30)):
+            continue
+        # Job adverts and vacancies on allowed sites are not industry news for this audience.
+        text = " ".join(str(item.get(k, "")) for k in ("title", "summary", "url")).casefold()
+        if any(word in text for word in config["news"].get("exclude_keywords", DEFAULT_EXCLUDE)):
             continue
         required = ("title", "publisher", "summary", "why_it_matters", "question")
         if any(not isinstance(item.get(k), str) or not item[k].strip() for k in required):
