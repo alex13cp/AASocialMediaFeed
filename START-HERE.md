@@ -1,5 +1,7 @@
 # Set up Adhigam Avenue on Windows
 
+> Setting up for the first time? Follow this guide. For day-to-day running, approvals, results tracking and troubleshooting, see **HOW-TO-RUN.md**.
+
 Updated 29 October 2026. This kit generates review files; it does not publish posts or change SQL Server.
 
 Your server is prefilled as **sql1003.site4now.net**, database **db_acdd48_adhigamavenue**, using SQL Server authentication. You still need to enter the SQL login name and password locally. The Python installer, hosted SQL connection, paid AI calls and scheduled task have not been run here. The offline generator and media exports have been tested.
