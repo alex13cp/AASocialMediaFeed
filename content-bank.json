@@ -12,8 +12,10 @@
   {
     "id": "myth-advice",
     "type": "myth",
-    "approved": false,
+    "approved": true,
     "title": "Myth: coaching is giving good advice.",
+    "myth": "Coaching is just giving people good advice when they are stuck.",
+    "fact": "Coaching helps people think, decide and act for themselves. Advice has its place, but a coach learns when to hold it back and ask a better question instead.",
     "summary": "Coaching helps people think, decide and act for themselves. Advice has its place, but coaches learn when to hold it back and ask a better question instead.",
     "why_it_matters": "This shift, beyond advice, is one of the first things coach education asks you to practise.",
     "question": "When did a good question help you more than good advice?"
@@ -21,8 +23,10 @@
   {
     "id": "myth-full-time",
     "type": "myth",
-    "approved": false,
+    "approved": true,
     "title": "Myth: coach education is only for future full-time coaches.",
+    "myth": "Coach education is only worthwhile if you plan to become a full-time coach.",
+    "fact": "Coaching skills such as listening closely and asking open questions can be used in many roles, including leadership, HR, teaching and consulting.",
     "summary": "Coaching skills such as listening closely and asking open questions can be used in many roles, including leadership, HR, teaching and consulting.",
     "why_it_matters": "Ask how the learning would apply to your current role, not only to a future coaching practice.",
     "question": "Where in your work would better listening make the biggest difference?"
@@ -56,5 +60,143 @@
     "why_it_matters": "TEMPLATE: why this matters to someone considering coach education.",
     "question": "TEMPLATE: a reflection question for readers.",
     "reviewer_note": "Learner stories (type story) need the learner's written consent and a genuine quotation."
+  },
+
+  {
+    "id": "framework-grow",
+    "type": "framework",
+    "approved": true,
+    "title": "The GROW model: a simple structure for a coaching conversation",
+    "summary": "GROW, popularised by Sir John Whitmore in Coaching for Performance, moves a conversation from a clear goal to committed action.",
+    "why_it_matters": "A light structure keeps a session purposeful without turning it into advice-giving. The person still does the thinking; GROW just gives the conversation somewhere to go.",
+    "question": "In your last tricky conversation, which stage did you skip, Goal, Reality, Options or Will?",
+    "points": [
+      "Goal — agree what the person wants from this conversation and from the topic overall.",
+      "Reality — explore what is actually happening now, without rushing to fix it.",
+      "Options — widen the choices before narrowing: what else could they try?",
+      "Will — turn an option into a concrete next step they commit to."
+    ]
+  },
+  {
+    "id": "tool-wheel-of-life",
+    "type": "tool",
+    "approved": true,
+    "title": "The Wheel of Life",
+    "summary": "A circle split into life areas, such as career, health, relationships and growth. The person rates satisfaction in each from the centre out, creating a quick picture of balance.",
+    "why_it_matters": "Use it early with a new client, or when someone feels generally stuck but cannot name why. The visual often surfaces the real topic faster than questions alone.",
+    "question": "If you drew your own wheel this week, which area would you most want to raise the score on?",
+    "points": [
+      "Draw eight spokes and label each with a life area that matters to the client.",
+      "Ask them to mark 1 to 10 for current satisfaction on each spoke.",
+      "Join the marks: the shape, not the numbers, starts the conversation.",
+      "Let the client choose which area to explore, rather than choosing for them."
+    ]
+  },
+  {
+    "id": "model-johari-window",
+    "type": "model",
+    "approved": true,
+    "title": "The Johari Window: what we see, and what we do not",
+    "summary": "A four-pane model of self-awareness from Joseph Luft and Harrington Ingham. Feedback and self-disclosure gradually move insight from the hidden and blind panes into the open.",
+    "why_it_matters": "It gives coaches and clients a shared language for blind spots, and a gentle reason why honest feedback expands what a person can work with.",
+    "question": "Which of your own panes has grown most in the last year, and what moved it?",
+    "points": [
+      "Open — known to self and others; the shared ground a conversation starts from.",
+      "Blind — others see it, you do not yet; this is where feedback helps.",
+      "Hidden — known to you, not shared yet; trust decides what moves here.",
+      "Unknown — not yet seen by anyone; reflection and new experience surface it."
+    ]
+  },
+  {
+    "id": "book-coactive",
+    "type": "book",
+    "approved": true,
+    "title": "Co-Active Coaching",
+    "author": "Kimsey-House, Kimsey-House, Sandahl & Whitworth",
+    "book": "Co-Active Coaching",
+    "summary": "Its central stance is that the client is naturally creative, resourceful and whole. The coach's job is not to fix a problem but to partner with a capable person.",
+    "why_it_matters": "Holding that belief changes how you listen: you stop hunting for what is broken and start drawing out what is already there.",
+    "question": "Where in your conversations do you slip into fixing, when partnering would serve better?"
+  },
+  {
+    "id": "book-time-to-think",
+    "type": "book",
+    "approved": true,
+    "title": "Time to Think",
+    "author": "Nancy Kline",
+    "book": "Time to Think",
+    "summary": "Kline argues that the quality of someone's thinking depends on the quality of the attention they receive. Uninterrupted attention is itself a generative act.",
+    "why_it_matters": "It is a strong case for doing less as a coach: your silence and attention can be worth more than your next clever question.",
+    "question": "When did someone's full, unhurried attention change how well you could think?"
+  },
+  {
+    "id": "tip-hold-the-silence",
+    "type": "tip",
+    "approved": true,
+    "title": "Hold the silence a beat longer",
+    "summary": "After a client finishes, the most useful thing is often a few seconds of quiet. The thought they add in that pause is frequently the real one.",
+    "why_it_matters": "New coaches fill silence to feel useful. Learning to sit in it, comfortably, is one of the clearest signs your presence is developing.",
+    "question": "How long can you let a silence sit before you feel the urge to rescue it?",
+    "points": [
+      "When the client stops, count three slow breaths before you respond.",
+      "Keep your face open and unhurried so the silence feels safe, not tense.",
+      "If you must speak, reflect back rather than ask something new.",
+      "Notice whose discomfort you are really answering when you break it."
+    ]
+  },
+  {
+    "id": "tip-one-question",
+    "type": "tip",
+    "approved": true,
+    "title": "Ask one clean question, then stop",
+    "summary": "Stacking two or three questions together lets the client pick the easiest one and skip the sharp one. A single, short, open question does more work.",
+    "why_it_matters": "Clean questions keep the thinking with the client. The shorter your question, the more room it leaves them to answer honestly.",
+    "question": "Listen back to one recent session: how often did you stack questions without noticing?",
+    "points": [
+      "Ask it, then close your mouth, resist the add-on example.",
+      "Prefer what and how over why, which can feel like justification.",
+      "Drop the preamble: the question usually starts after the word 'so'.",
+      "If they look confused, wait before rephrasing; confusion can be thinking."
+    ]
+  },
+  {
+    "id": "competency-active-listening",
+    "type": "competency",
+    "approved": true,
+    "number": "6",
+    "title": "Listens Actively",
+    "summary": "An ICF core competency: focusing fully on what the client is and is not saying, to understand meaning in the context of their system and to support their self-expression.",
+    "why_it_matters": "It means listening for more than words, tone, energy, what is avoided, and reflecting that back so the client hears themselves more clearly.",
+    "question": "In your last conversation, what did the person not say that you still heard?"
+  },
+  {
+    "id": "competency-evokes-awareness",
+    "type": "competency",
+    "approved": true,
+    "number": "7",
+    "title": "Evokes Awareness",
+    "summary": "An ICF core competency: facilitating client insight and learning using tools such as powerful questioning, silence, metaphor and observation, rather than teaching or advising.",
+    "why_it_matters": "This is the heart of beyond advice. Awareness the client reaches themselves tends to stick; an insight you hand them often does not.",
+    "question": "Which of your questions in the last month created the most genuine 'oh' moment?"
+  },
+  {
+    "id": "competency-maintains-presence",
+    "type": "competency",
+    "approved": true,
+    "number": "5",
+    "title": "Maintains Presence",
+    "summary": "An ICF core competency: being fully conscious and present with the client, employing a style that is open, flexible, grounded and confident.",
+    "why_it_matters": "Presence is what lets you follow the client instead of your agenda, stay with discomfort, and respond to what is actually in the room.",
+    "question": "What pulls you out of presence most often, your notes, your plan, or your own need to help?"
+  },
+  {
+    "id": "insight-contracting",
+    "type": "insight",
+    "approved": true,
+    "title": "A session without a contract is a chat with good intentions",
+    "summary": "Agreeing what the client wants from this conversation, before exploring it, turns a pleasant talk into coaching. Thirty seconds of contracting shapes the whole hour.",
+    "why_it_matters": "When the outcome is unclear, both people drift. A clear agreement also lets you check at the end whether the session actually helped.",
+    "question": "How often do you agree an outcome for the session, not just the topic?",
+    "stat": "30 sec"
   }
 ]

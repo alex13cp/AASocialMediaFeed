@@ -12,7 +12,10 @@
   },
   "content_bank": {
     "path": "content-bank.json",
-    "days": []
+    "days": [
+      0,
+      6
+    ]
   },
   "sql": {
     "server": "sql1003.site4now.net",

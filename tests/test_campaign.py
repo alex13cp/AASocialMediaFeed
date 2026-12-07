@@ -91,6 +91,25 @@ class BankAndProofTests(unittest.TestCase):
         self.assertEqual(campaign.pick_bank_item(bank, ["a"])["id"], "b")
         self.assertEqual(campaign.pick_bank_item(bank, ["a", "b", "c", "a"])["id"], "b")
 
+    def test_choose_template_suits_type_and_is_stable(self):
+        from media import INSIGHT_TEMPLATES
+        day = date(2026, 12, 7)
+        for item_type, preferred in campaign.TEMPLATE_BY_TYPE.items():
+            chosen = campaign.choose_template(self.item("x", type=item_type), (), day)
+            self.assertIn(chosen, INSIGHT_TEMPLATES)
+            self.assertIn(chosen, preferred)
+        # Deterministic for the same item and day.
+        again = campaign.choose_template(self.item("x", type="tool"), (), day)
+        self.assertEqual(again, campaign.choose_template(self.item("x", type="tool"), (), day))
+
+    def test_choose_template_avoids_recently_used(self):
+        day = date(2026, 12, 7)
+        item = self.item("y", type="insight")
+        natural = campaign.choose_template(item, (), day)
+        varied = campaign.choose_template(item, [natural], day)
+        self.assertNotEqual(varied, natural)
+        self.assertIn(varied, campaign.TEMPLATE_BY_TYPE["insight"])
+
     def test_social_proof_only_for_future_full_cohorts(self):
         rows = [{"id": 1, "full": True, "start": datetime(2026, 11, 15)},
                 {"id": 2, "full": True, "start": datetime(2026, 10, 1)},

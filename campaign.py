@@ -5,6 +5,7 @@ human-approved evergreen content bank. Every claim here is either a fixed,
 reviewable sentence or a fact computed from approved batch data.
 """
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+import hashlib
 import re
 
 PLATFORM_CODES = {"linkedin": "LI", "instagram": "IG", "facebook": "FB", "whatsapp": "WA"}
@@ -143,6 +144,41 @@ def pick_bank_item(bank, used_ids):
 
 
 SUMMARY_LABELS = {"faq": "THE ANSWER", "myth": "THE FACT", "trainer": "IN THEIR WORDS",
-                  "story": "THEIR STORY", "insight": "THE INSIGHT"}
+                  "story": "THEIR STORY", "insight": "THE INSIGHT",
+                  "tool": "WHAT IT IS", "framework": "HOW IT WORKS", "model": "THE MODEL",
+                  "book": "THE BIG IDEA", "tip": "TRY THIS", "competency": "IN PRACTICE"}
 BANK_LABELS = {"faq": "Coaching FAQ", "myth": "Myth vs fact", "trainer": "Trainer perspective",
-               "story": "Learner story", "insight": "Coaching insight"}
+               "story": "Learner story", "insight": "Coaching insight",
+               "tool": "Coaching tool", "framework": "Coaching framework",
+               "model": "Coaching model", "book": "From the coaching library",
+               "tip": "Live-coaching tip", "competency": "ICF core competency"}
+
+# Each content type has a shortlist of layouts that suit it; the first is the
+# most natural fit and the rest add variety. choose_template rotates within the
+# shortlist and avoids the templates used most recently, so a scroll through the
+# feed never shows the same composition twice in a row.
+TEMPLATE_BY_TYPE = {
+    "tool": ("toolkit", "checklist", "spotlight"),
+    "framework": ("framework", "model", "editorial"),
+    "model": ("model", "framework", "spotlight"),
+    "book": ("bookshelf", "spotlight", "editorial"),
+    "tip": ("checklist", "toolkit", "statcard"),
+    "competency": ("competency", "editorial", "spotlight"),
+    "faq": ("editorial", "statcard", "spotlight"),
+    "myth": ("mythfact", "statcard", "spotlight"),
+    "insight": ("spotlight", "editorial", "statcard"),
+    "trainer": ("spotlight", "editorial", "bookshelf"),
+    "story": ("editorial", "spotlight", "statcard"),
+}
+ALL_TEMPLATES = ("editorial", "spotlight", "toolkit", "framework", "model",
+                 "checklist", "competency", "bookshelf", "statcard", "mythfact")
+
+
+def choose_template(item, used_templates=(), day=None):
+    """Pick a layout for this insight: suited to its type, varied, stable per day."""
+    candidates = list(TEMPLATE_BY_TYPE.get(item.get("type"), ALL_TEMPLATES))
+    recent = set(list(used_templates)[-3:])
+    fresh = [name for name in candidates if name not in recent] or candidates
+    seed = (str(item.get("id") or "") + (day.isoformat() if day else "")).encode()
+    index = int(hashlib.sha256(seed).hexdigest(), 16) % len(fresh)
+    return fresh[index]

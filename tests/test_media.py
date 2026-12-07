@@ -9,7 +9,21 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from media import DEFAULTS, MediaFactError, render_media, _font, _wrap
+from media import DEFAULTS, INSIGHT_TEMPLATES, MediaFactError, render_media, _font, _wrap
+
+INSIGHT_PACK = {
+    'kind': 'insight', 'demo': False, 'title': 'Hold the silence a beat longer',
+    'eyebrow': 'LIVE-COACHING TIP', 'subtitle': 'Live-coaching tip',
+    'summary': 'After a client finishes, the most useful thing is often a few seconds of quiet.',
+    'why_it_matters': 'Learning to sit in silence is a clear sign your presence is developing.',
+    'question': 'How long can you let a silence sit before you rescue it?',
+    'summary_label': 'TRY THIS', 'cta': 'Explore the programme and ask about fit.',
+    'source_credit': 'Adhigam Avenue', 'review_label': '', 'number': '6',
+    'author': 'Nancy Kline', 'book': 'Time to Think', 'stat': '30 sec',
+    'points': ['Count three slow breaths before responding.', 'Keep your face open and unhurried.',
+               'Reflect back rather than ask something new.', 'Notice whose discomfort you answer.'],
+    'myth': 'Coaching is giving good advice.', 'fact': 'Coaching helps people think for themselves.',
+}
 
 PACK = {
     'kind': 'batch', 'demo': True, 'title': 'Make space for a different conversation.',
@@ -40,6 +54,19 @@ class MediaTests(unittest.TestCase):
             self.assertEqual(result['warnings'], [])
             run.assert_not_called()
         self.assertEqual(PACK, original)
+
+    def test_every_insight_template_renders_both_sizes_cleanly(self):
+        from PIL import Image
+        for template in INSIGHT_TEMPLATES:
+            pack = dict(INSIGHT_PACK, template=template)
+            with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory:
+                result = render_media(pack, Path(directory), {})
+                sizes = []
+                for filename in result['images']:
+                    with Image.open(filename) as image:
+                        sizes.append(image.size)
+                self.assertEqual(sizes, [(1080, 1350), (1080, 1920)], template)
+                self.assertEqual(result['warnings'], [], template)
 
     def test_demo_ribbon_is_not_added_to_live_asset(self):
         from PIL import Image

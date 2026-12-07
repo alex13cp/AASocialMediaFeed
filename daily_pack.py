@@ -246,8 +246,13 @@ def news_copy(story, day, demo, config=None):
              "summary": f"{story['publisher']} | {story['published_at']}\nFull source link in the caption."}]
     return pack, captions
 
-def evergreen_copy(item, day, demo, config=None):
-    """An approved content-bank post (FAQ, myth vs fact, trainer view, learner story)."""
+def evergreen_copy(item, day, demo, config=None, template=None):
+    """An approved content-bank post rendered with one of the rotating templates.
+
+    Supported types include faq, myth, trainer, story, insight and the richer
+    tool, framework, model, book (coaching-library expert idea), tip (live
+    coaching) and competency (ICF core competency) formats.
+    """
     lead = campaign.lead_capture(config)
     site = str((config or {}).get("brand", {}).get("website") or "adhigamavenue.com")
     url = item.get("url") or ("https://" + site.removeprefix("https://").strip("/") + "/")
@@ -262,9 +267,11 @@ def evergreen_copy(item, day, demo, config=None):
     }
     if demo:
         captions = {k: "DEMO — DO NOT POST; SAMPLE CONTENT\n\n" + v for k, v in captions.items()}
+    template = template or campaign.choose_template(item, (), day)
     pack = {
-        "kind": "news", "demo": demo, "title": item["title"], "eyebrow": label.upper(),
-        "subtitle": label, "summary": item["summary"], "question": item["question"],
+        "kind": "insight", "template": template, "demo": demo, "title": item["title"],
+        "eyebrow": label.upper(), "subtitle": label, "summary": item["summary"],
+        "why_it_matters": item["why_it_matters"], "question": item["question"],
         "summary_label": campaign.SUMMARY_LABELS.get(item["type"], "THE INSIGHT"),
         "cta": lead["text"] if lead else "Explore the programme and ask about fit.",
         "source_credit": "Adhigam Avenue",
@@ -276,6 +283,11 @@ def evergreen_copy(item, day, demo, config=None):
             {"text": item["question"], "duration": 6},
         ],
     }
+    # Optional structured fields let specific templates show richer content; a
+    # template that does not use a field simply ignores it.
+    for key in ("points", "author", "book", "stat", "number", "myth", "fact"):
+        if item.get(key) not in (None, "", []):
+            pack[key] = item[key]
     if day.weekday() in CAROUSEL_DAYS:
         pack["carousel_slides"] = [
             {"title": item["title"], "summary": item["summary"], "question": ""},
@@ -515,9 +527,11 @@ def run(args):
                 # No qualifying news: fall back to the approved evergreen bank, never invented news.
                 bank_item = campaign.pick_bank_item(bank, bank_ids)
         if bank_item is not None:
-            inputs = {"evergreen": bank_item, "demo": demo, "retrieved_at": now.isoformat()}
-            input_key = fingerprint({"evergreen": bank_item})
-            pack, captions = evergreen_copy(bank_item, today, demo, config)
+            template = campaign.choose_template(bank_item, history.get("template_ids", []), today)
+            inputs = {"evergreen": bank_item, "template": template,
+                      "demo": demo, "retrieved_at": now.isoformat()}
+            input_key = fingerprint({"evergreen": bank_item, "template": template})
+            pack, captions = evergreen_copy(bank_item, today, demo, config, template)
         elif story is None:
             print("WARN: No qualifying unused news source and no approved content-bank item. Add a verified item to news-inbox.json or approve items in content-bank.json; no news invented.")
             return 2
@@ -555,6 +569,8 @@ def run(args):
         history["used_urls"] = (history["used_urls"] + [inputs["story"]["url"]])[-120:]
     if "evergreen" in inputs:
         history["bank_ids"] = (history.get("bank_ids", []) + [inputs["evergreen"]["id"]])[-60:]
+        if inputs.get("template"):
+            history["template_ids"] = (history.get("template_ids", []) + [inputs["template"]])[-30:]
     if kind == "batch":
         history["batch_ids"] = (history["batch_ids"] + [row["event_id"]])[-30:]
     write_json(state_path, history)
