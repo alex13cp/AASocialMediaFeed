@@ -6,6 +6,7 @@ module only creates local review assets; it never publishes anything.
 """
 from pathlib import Path
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -330,6 +331,382 @@ def _render_news(pack, path, height, brand, colors, warnings):
     image.save(path, format="PNG")
 
 
+# ---------------------------------------------------------------------------
+# Rich insight templates
+#
+# A single generic layout made the feed look repetitive. These ten templates
+# all sit inside the same Adhigam system (ivory/teal, gold accents, the logo
+# header and contact footer) but give each insight its own composition, so a
+# scroll through the feed reads as a varied, considered publication rather than
+# one repeated card. The pack's "template" value selects one; campaign.py
+# rotates them so the same layout is not used twice in a row.
+# ---------------------------------------------------------------------------
+
+INSIGHT_TEMPLATES = (
+    "editorial", "spotlight", "toolkit", "framework", "model",
+    "checklist", "competency", "bookshelf", "statcard", "mythfact",
+)
+DARK_TEMPLATES = {"spotlight", "statcard", "competency"}
+
+
+def _insight_points(pack, limit=5):
+    """Explicit talking points, or short sentences derived from the body copy."""
+    points = pack.get("points")
+    if isinstance(points, list):
+        cleaned = [str(p).strip() for p in points if str(p).strip()]
+        if cleaned:
+            return cleaned[:limit]
+    text = " ".join(str(pack.get(k, "")) for k in ("summary", "why_it_matters"))
+    parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    return (parts or [str(pack.get("summary", ""))])[:limit]
+
+
+def _tpl_editorial(img, draw, pack, brand, colors, warnings, top, footer_y, height, dark):
+    span = footer_y - top
+    _block(draw, (pack.get("eyebrow") or "COACHING INSIGHT").upper(), (70, top, 560, 38),
+           colors["coral"], brand, warnings, 24, 17, "headline", spacing=3)
+    source = str(pack.get("source_credit") or "ADHIGAM AVENUE").split("|")[0].strip().upper()
+    draw.rounded_rectangle((744, top - 2, 1010, top + 46), radius=22, fill=colors["forest"])
+    _block(draw, source, (764, top + 10, 226, 25), colors["white"], brand, warnings,
+           15, 12, "headline", spacing=2, align="center")
+    title_y = top + 70
+    title_h = int(span * 0.26)
+    _block(draw, pack.get("title", ""), (70, title_y, 840, title_h), colors["forest"],
+           brand, warnings, 66 if height > 1500 else 54, 30, "serif", spacing=10)
+    _decorative_orbits(draw, (912, title_y + title_h // 2), colors, 0.5 if height < 1500 else 0.6)
+    _paste_logo(img, brand, (858, title_y + title_h // 2 - 54, 108, 108), warnings, opacity=230)
+    content_top = title_y + title_h + 28
+    content_bottom = footer_y - 28
+    summary_h = int((content_bottom - content_top) * 0.56)
+    draw.rounded_rectangle((70, content_top, 1010, content_top + summary_h), radius=28,
+                           fill=colors["paper"], outline=colors["sage"], width=2)
+    draw.rectangle((70, content_top, 81, content_top + summary_h), fill=colors["gold"])
+    _block(draw, str(pack.get("summary_label") or "THE INSIGHT"), (108, content_top + 28, 320, 34),
+           colors["coral"], brand, warnings, 20, 15, "headline", spacing=3)
+    _block(draw, pack.get("summary", ""), (108, content_top + 80, 852, summary_h - 104),
+           colors["ink"], brand, warnings, 34 if height > 1500 else 29, 20, "body", spacing=11)
+    q_top = content_top + summary_h + 24
+    draw.rounded_rectangle((70, q_top, 1010, content_bottom), radius=28, fill=colors["forest"])
+    _block(draw, "A QUESTION FOR COACHES", (108, q_top + 24, 440, 30), colors["gold"],
+           brand, warnings, 19, 14, "headline", spacing=2)
+    _block(draw, pack.get("question", ""), (108, q_top + 64, 852, content_bottom - q_top - 120),
+           colors["white"], brand, warnings, 30, 18, "serif", spacing=9)
+    _block(draw, str(pack.get("cta") or "").upper(), (108, content_bottom - 52, 852, 30),
+           colors["sage"], brand, warnings, 17, 13, "headline", spacing=2)
+
+
+def _tpl_spotlight(img, draw, pack, brand, colors, warnings, top, footer_y, height, dark):
+    span = footer_y - top
+    _block(draw, (pack.get("eyebrow") or "BEYOND ADVICE").upper(), (120, top + 26, 840, 42),
+           colors["gold"], brand, warnings, 26, 18, "headline", spacing=4, align="center")
+    title_y = top + int(span * 0.17)
+    title_h = int(span * 0.40)
+    _block(draw, pack.get("title", ""), (80, title_y, 920, title_h), colors["white"],
+           brand, warnings, 76 if height > 1500 else 58, 30, "serif", spacing=12, align="center")
+    rule_y = title_y + title_h + 18
+    draw.line((330, rule_y, 750, rule_y), fill=colors["gold"], width=4)
+    _block(draw, pack.get("summary", ""), (120, rule_y + 32, 840, int(span * 0.19)),
+           colors["sage"], brand, warnings, 32 if height > 1500 else 27, 19, "body",
+           spacing=10, align="center")
+    if height > 1500:
+        emblem_y = top + int(span * 0.80)
+        _decorative_orbits(draw, (540, emblem_y), colors, 0.5, dark=True)
+        _paste_logo(img, brand, (486, emblem_y - 54, 108, 108), warnings, opacity=120)
+    q_top = footer_y - 150
+    _block(draw, pack.get("question", ""), (120, q_top, 840, 130), colors["gold"],
+           brand, warnings, 30, 18, "serif", spacing=8, align="center")
+
+
+def _tpl_toolkit(img, draw, pack, brand, colors, warnings, top, footer_y, height, dark):
+    span = footer_y - top
+    _block(draw, (pack.get("eyebrow") or "A COACHING TOOL").upper(), (70, top, 760, 38),
+           colors["coral"], brand, warnings, 24, 17, "headline", spacing=3)
+    title_y = top + 56
+    title_h = int(span * 0.18)
+    _block(draw, pack.get("title", ""), (70, title_y, 940, title_h), colors["forest"],
+           brand, warnings, 60 if height > 1500 else 48, 28, "serif", spacing=8)
+    rows = [("WHAT IT IS", pack.get("summary", "")),
+            ("WHEN TO USE IT", pack.get("why_it_matters", "")),
+            ("TRY THIS", pack.get("question", ""))]
+    cards_top = title_y + title_h + 24
+    gap = 20
+    card_h = (footer_y - 28 - cards_top - gap * 2) // 3
+    for index, (label, text) in enumerate(rows):
+        y = cards_top + index * (card_h + gap)
+        draw.rounded_rectangle((70, y, 1010, y + card_h), radius=22,
+                               fill=colors["paper"], outline=colors["sage"], width=2)
+        draw.rectangle((70, y, 81, y + card_h), fill=colors["gold"])
+        mid = y + card_h // 2
+        draw.ellipse((104, mid - 26, 156, mid + 26), fill=colors["forest"])
+        _block(draw, str(index + 1), (104, mid - 15, 52, 30), colors["gold"], brand, warnings,
+               24, 16, "headline", align="center")
+        _block(draw, label, (186, y + 24, 780, 28), colors["coral"], brand, warnings,
+               18, 14, "headline", spacing=2)
+        _block(draw, text, (186, y + 58, 800, card_h - 78), colors["ink"], brand, warnings,
+               26, 15, "body", spacing=7)
+
+
+def _tpl_framework(img, draw, pack, brand, colors, warnings, top, footer_y, height, dark):
+    span = footer_y - top
+    _block(draw, (pack.get("eyebrow") or "A COACHING FRAMEWORK").upper(), (70, top, 820, 38),
+           colors["coral"], brand, warnings, 24, 17, "headline", spacing=3)
+    title_y = top + 56
+    title_h = int(span * 0.15)
+    _block(draw, pack.get("title", ""), (70, title_y, 940, title_h), colors["forest"],
+           brand, warnings, 58 if height > 1500 else 48, 28, "serif", spacing=8)
+    points = _insight_points(pack, 5)
+    note_h = int(span * 0.16)
+    list_top = title_y + title_h + 20
+    list_bottom = footer_y - 28 - note_h - 20
+    count = max(len(points), 1)
+    row_h = (list_bottom - list_top) // count
+    line_x = 104
+    draw.line((line_x, list_top + row_h // 2, line_x, list_top + row_h * (count - 1) + row_h // 2),
+              fill=colors["sage"], width=3)
+    for index, point in enumerate(points):
+        cy = list_top + index * row_h + row_h // 2
+        draw.ellipse((line_x - 28, cy - 28, line_x + 28, cy + 28), fill=colors["forest"],
+                     outline=colors["gold"], width=3)
+        _block(draw, str(index + 1), (line_x - 28, cy - 15, 56, 30), colors["gold"],
+               brand, warnings, 24, 16, "headline", align="center")
+        _block(draw, point, (line_x + 58, cy - row_h // 2 + 16, 848, row_h - 32),
+               colors["ink"], brand, warnings, 28, 15, "body", spacing=6)
+    nb_top = list_bottom + 20
+    draw.rounded_rectangle((70, nb_top, 1010, footer_y - 28), radius=22, fill=colors["forest"])
+    _block(draw, "WHY IT HELPS", (100, nb_top + 22, 320, 26), colors["gold"], brand, warnings,
+           19, 14, "headline", spacing=2)
+    _block(draw, pack.get("why_it_matters", "") or pack.get("question", ""),
+           (100, nb_top + 54, 850, footer_y - 28 - nb_top - 70), colors["white"], brand, warnings,
+           24, 15, "body", spacing=6)
+
+
+def _tpl_model(img, draw, pack, brand, colors, warnings, top, footer_y, height, dark):
+    span = footer_y - top
+    _block(draw, (pack.get("eyebrow") or "A COACHING MODEL").upper(), (70, top, 760, 38),
+           colors["coral"], brand, warnings, 24, 17, "headline", spacing=3)
+    title_y = top + 56
+    title_h = int(span * 0.15)
+    _block(draw, pack.get("title", ""), (70, title_y, 940, title_h), colors["forest"],
+           brand, warnings, 58 if height > 1500 else 48, 28, "serif", spacing=8)
+    points = _insight_points(pack, 4)
+    while len(points) < 4:
+        points.append("")
+    grid_top = title_y + title_h + 22
+    cap_h = int(span * 0.14)
+    grid_bottom = footer_y - 28 - cap_h - 20
+    gap = 20
+    gw = (940 - gap) // 2
+    gh = (grid_bottom - grid_top - gap) // 2
+    for index in range(4):
+        r, c = index // 2, index % 2
+        x = 70 + c * (gw + gap)
+        y = grid_top + r * (gh + gap)
+        draw.rounded_rectangle((x, y, x + gw, y + gh), radius=20,
+                               fill=colors["paper"], outline=colors["sage"], width=2)
+        draw.rectangle((x, y, x + gw, y + 7), fill=colors["gold"])
+        draw.ellipse((x + 24, y + 26, x + 70, y + 72), fill=colors["forest"])
+        _block(draw, str(index + 1), (x + 24, y + 38, 46, 26), colors["gold"], brand, warnings,
+               20, 14, "headline", align="center")
+        _block(draw, points[index], (x + 86, y + 30, gw - 110, gh - 56), colors["ink"],
+               brand, warnings, 25, 14, "body", spacing=6)
+    cap_top = grid_bottom + 20
+    draw.rounded_rectangle((70, cap_top, 1010, footer_y - 28), radius=22, fill=colors["forest"])
+    _block(draw, pack.get("question", "") or pack.get("why_it_matters", ""),
+           (100, cap_top + 24, 850, footer_y - 28 - cap_top - 44), colors["white"], brand, warnings,
+           26, 15, "serif", spacing=7)
+
+
+def _tpl_checklist(img, draw, pack, brand, colors, warnings, top, footer_y, height, dark):
+    span = footer_y - top
+    _block(draw, (pack.get("eyebrow") or "FOR YOUR NEXT SESSION").upper(), (70, top, 820, 38),
+           colors["coral"], brand, warnings, 24, 17, "headline", spacing=3)
+    title_y = top + 56
+    title_h = int(span * 0.16)
+    _block(draw, pack.get("title", ""), (70, title_y, 940, title_h), colors["forest"],
+           brand, warnings, 60 if height > 1500 else 48, 28, "serif", spacing=8)
+    points = _insight_points(pack, 5)
+    q_h = int(span * 0.16)
+    list_top = title_y + title_h + 20
+    list_bottom = footer_y - 28 - q_h - 20
+    count = max(len(points), 1)
+    row_h = (list_bottom - list_top) // count
+    for index, point in enumerate(points):
+        y = list_top + index * row_h
+        box = y + (row_h - 56) // 2
+        draw.rounded_rectangle((74, box, 130, box + 56), radius=14, fill=colors["gold"])
+        draw.line((88, box + 30, 100, box + 42), fill=colors["forest"], width=6)
+        draw.line((100, box + 42, 118, box + 16), fill=colors["forest"], width=6)
+        _block(draw, point, (156, y + 10, 844, row_h - 20), colors["ink"], brand, warnings,
+               28, 15, "body", spacing=6)
+        if index < count - 1:
+            draw.line((156, y + row_h - 2, 1006, y + row_h - 2), fill=colors["sage"], width=1)
+    q_top = list_bottom + 20
+    draw.rounded_rectangle((70, q_top, 1010, footer_y - 28), radius=22, fill=colors["forest"])
+    _block(draw, "TAKE IT INTO PRACTICE", (100, q_top + 22, 420, 26), colors["gold"],
+           brand, warnings, 19, 14, "headline", spacing=2)
+    _block(draw, pack.get("question", ""), (100, q_top + 54, 850, footer_y - 28 - q_top - 70),
+           colors["white"], brand, warnings, 26, 15, "serif", spacing=7)
+
+
+def _tpl_competency(img, draw, pack, brand, colors, warnings, top, footer_y, height, dark):
+    span = footer_y - top
+    _block(draw, (pack.get("eyebrow") or "ICF CORE COMPETENCY").upper(), (70, top + 6, 940, 40),
+           colors["gold"], brand, warnings, 26, 18, "headline", spacing=4, align="center")
+    med_cy = top + int(span * 0.26)
+    radius = 118 if height > 1500 else 100
+    draw.ellipse((540 - radius, med_cy - radius, 540 + radius, med_cy + radius),
+                 outline=colors["gold"], width=6)
+    inner = radius - 18
+    draw.ellipse((540 - inner, med_cy - inner, 540 + inner, med_cy + inner), fill=(13, 52, 52))
+    number = str(pack.get("number") or "").strip()
+    if number:
+        _block(draw, number, (440, med_cy - 56, 200, 112), colors["gold"], brand, warnings,
+               96 if height > 1500 else 78, 40, "headline", align="center")
+    else:
+        _paste_logo(img, brand, (540 - inner + 20, med_cy - inner + 20,
+                                 (inner - 20) * 2, (inner - 20) * 2), warnings, opacity=230)
+    title_y = med_cy + radius + 26
+    _block(draw, pack.get("title", ""), (90, title_y, 900, int(span * 0.16)), colors["white"],
+           brand, warnings, 58 if height > 1500 else 46, 28, "serif", spacing=8, align="center")
+    panel_top = title_y + int(span * 0.18)
+    panel_bottom = footer_y - 28 - int(span * 0.16) - 20
+    draw.rounded_rectangle((70, panel_top, 1010, panel_bottom), radius=24, fill=(13, 52, 52),
+                           outline=colors["sage"], width=2)
+    draw.rectangle((70, panel_top, 81, panel_bottom), fill=colors["gold"])
+    _block(draw, str(pack.get("summary_label") or "IN PRACTICE"), (108, panel_top + 26, 400, 30),
+           colors["gold"], brand, warnings, 19, 14, "headline", spacing=2)
+    _block(draw, pack.get("summary", ""), (108, panel_top + 68, 852, panel_bottom - panel_top - 92),
+           colors["white"], brand, warnings, 30 if height > 1500 else 26, 17, "body", spacing=9)
+    q_top = panel_bottom + 20
+    _block(draw, pack.get("question", ""), (108, q_top, 864, footer_y - 28 - q_top),
+           colors["gold"], brand, warnings, 27, 16, "serif", spacing=7, align="center")
+
+
+def _tpl_bookshelf(img, draw, pack, brand, colors, warnings, top, footer_y, height, dark):
+    span = footer_y - top
+    _block(draw, (pack.get("eyebrow") or "FROM THE COACHING LIBRARY").upper(), (70, top, 820, 38),
+           colors["coral"], brand, warnings, 24, 17, "headline", spacing=3)
+    spine_x, spine_y = 828, top + 64
+    spine_w, spine_h = 142, int(span * 0.40)
+    draw.rectangle((spine_x, spine_y, spine_x + spine_w, spine_y + spine_h), fill=colors["forest"])
+    draw.rectangle((spine_x, spine_y, spine_x + 10, spine_y + spine_h), fill=colors["gold"])
+    draw.line((spine_x + spine_w - 6, spine_y, spine_x + spine_w - 6, spine_y + spine_h),
+              fill=colors["gold"], width=3)
+    for ratio in (0.12, 0.88):
+        ly = spine_y + int(spine_h * ratio)
+        draw.line((spine_x + 26, ly, spine_x + spine_w - 22, ly), fill=colors["gold"], width=2)
+    _paste_logo(img, brand, (spine_x + 30, spine_y + spine_h // 2 - 48, spine_w - 56, 96),
+                warnings, opacity=235)
+    title_y = top + 64
+    _block(draw, pack.get("title", ""), (70, title_y, 720, int(span * 0.22)), colors["forest"],
+           brand, warnings, 56 if height > 1500 else 46, 28, "serif", spacing=8)
+    author = str(pack.get("author") or "").strip()
+    if author:
+        _block(draw, author.upper(), (70, title_y + int(span * 0.22) + 6, 720, 32), colors["coral"],
+               brand, warnings, 20, 15, "headline", spacing=2)
+    content_top = max(spine_y + spine_h, title_y + int(span * 0.22) + 44) + 20
+    idea_h = int((footer_y - 28 - content_top) * 0.5)
+    draw.rounded_rectangle((70, content_top, 1010, content_top + idea_h), radius=24,
+                           fill=colors["paper"], outline=colors["sage"], width=2)
+    draw.rectangle((70, content_top, 81, content_top + idea_h), fill=colors["gold"])
+    _block(draw, str(pack.get("summary_label") or "THE BIG IDEA"), (108, content_top + 24, 400, 30),
+           colors["coral"], brand, warnings, 19, 14, "headline", spacing=2)
+    _block(draw, pack.get("summary", ""), (108, content_top + 64, 852, idea_h - 88), colors["ink"],
+           brand, warnings, 30 if height > 1500 else 26, 16, "body", spacing=8)
+    take_top = content_top + idea_h + 20
+    draw.rounded_rectangle((70, take_top, 1010, footer_y - 28), radius=24, fill=colors["forest"])
+    _block(draw, "ONE TAKEAWAY FOR COACHES", (108, take_top + 22, 460, 28), colors["gold"],
+           brand, warnings, 19, 14, "headline", spacing=2)
+    _block(draw, pack.get("why_it_matters", "") or pack.get("question", ""),
+           (108, take_top + 60, 852, footer_y - 28 - take_top - 78), colors["white"], brand, warnings,
+           27, 15, "body", spacing=7)
+
+
+def _tpl_statcard(img, draw, pack, brand, colors, warnings, top, footer_y, height, dark):
+    span = footer_y - top
+    _block(draw, (pack.get("eyebrow") or "WORTH PAUSING ON").upper(), (120, top + 20, 840, 40),
+           colors["gold"], brand, warnings, 26, 18, "headline", spacing=4, align="center")
+    stat = str(pack.get("stat") or "").strip()
+    stat_y = top + int(span * 0.14)
+    stat_h = int(span * 0.30)
+    if stat:
+        _block(draw, stat, (60, stat_y, 960, stat_h), colors["gold"], brand, warnings,
+               150 if height > 1500 else 120, 48, "headline", spacing=6, align="center")
+        _block(draw, pack.get("title", ""), (120, stat_y + stat_h + 10, 840, int(span * 0.16)),
+               colors["white"], brand, warnings, 44 if height > 1500 else 36, 24, "serif",
+               spacing=9, align="center")
+    else:
+        _block(draw, "“", (470, top + int(span * 0.08), 140, 120), colors["gold"],
+               brand, warnings, 150 if height > 1500 else 120, 60, "serif", align="center")
+        _block(draw, pack.get("title", ""), (80, stat_y + 20, 920, stat_h + int(span * 0.12)),
+               colors["white"], brand, warnings, 72 if height > 1500 else 54, 30, "serif",
+               spacing=12, align="center")
+    draw.line((330, top + int(span * 0.64), 750, top + int(span * 0.64)),
+              fill=colors["gold"], width=4)
+    _block(draw, pack.get("summary", ""), (120, top + int(span * 0.67), 840, int(span * 0.18)),
+           colors["sage"], brand, warnings, 30 if height > 1500 else 25, 18, "body",
+           spacing=9, align="center")
+    q_top = footer_y - (150 if height < 1500 else 210)
+    _block(draw, pack.get("question", ""), (120, q_top, 840, 120), colors["gold"], brand, warnings,
+           28, 17, "serif", spacing=7, align="center")
+
+
+def _tpl_mythfact(img, draw, pack, brand, colors, warnings, top, footer_y, height, dark):
+    span = footer_y - top
+    gap = 24
+    half = (footer_y - 28 - top - gap) // 2
+    myth = pack.get("myth") or pack.get("title", "")
+    fact = pack.get("fact") or pack.get("summary", "")
+    draw.rounded_rectangle((70, top, 1010, top + half), radius=26, fill=colors["coral"])
+    _block(draw, "MYTH", (108, top + 30, 300, 44), colors["white"], brand, warnings,
+           38, 26, "headline", spacing=3)
+    draw.line((112, top + 86, 220, top + 86), fill=colors["white"], width=3)
+    _block(draw, re.sub(r"^\s*myth[:\-\s]*", "", str(myth), flags=re.I),
+           (108, top + int(half * 0.34), 852, int(half * 0.56)), colors["white"], brand, warnings,
+           40 if height > 1500 else 32, 20, "serif", spacing=9)
+    fact_top = top + half + gap
+    draw.rounded_rectangle((70, fact_top, 1010, fact_top + half), radius=26, fill=colors["forest"])
+    _block(draw, "FACT", (108, fact_top + 30, 300, 44), colors["gold"], brand, warnings,
+           38, 26, "headline", spacing=3)
+    draw.line((112, fact_top + 86, 220, fact_top + 86), fill=colors["gold"], width=3)
+    _block(draw, fact, (108, fact_top + int(half * 0.30), 852, int(half * 0.46)),
+           colors["white"], brand, warnings, 34 if height > 1500 else 28, 19, "body", spacing=9)
+    _block(draw, pack.get("question", ""), (108, fact_top + half - 58, 852, 44), colors["sage"],
+           brand, warnings, 24, 15, "serif", spacing=5)
+
+
+_INSIGHT_TEMPLATES = {
+    "editorial": _tpl_editorial, "spotlight": _tpl_spotlight, "toolkit": _tpl_toolkit,
+    "framework": _tpl_framework, "model": _tpl_model, "checklist": _tpl_checklist,
+    "competency": _tpl_competency, "bookshelf": _tpl_bookshelf, "statcard": _tpl_statcard,
+    "mythfact": _tpl_mythfact,
+}
+
+
+def _render_insight(pack, path, height, brand, colors, warnings):
+    """Render a content-bank insight using one of the rotating templates."""
+    from PIL import Image, ImageDraw
+    template = pack.get("template") if pack.get("template") in _INSIGHT_TEMPLATES else "editorial"
+    dark = template in DARK_TEMPLATES
+    image = Image.new("RGB", (1080, height), colors["deep"] if dark else colors["ivory"])
+    draw = ImageDraw.Draw(image)
+    if dark:
+        _dark_texture(draw, 1080, height, colors)
+        draw.rectangle((0, 0, 20, height), fill=colors["gold"])
+        draw.rectangle((20, 0, 28, height), fill=colors["sage"])
+    else:
+        draw.rectangle((0, 0, 1080, 16), fill=colors["forest"])
+        draw.rectangle((0, 16, 1080, 24), fill=colors["gold"])
+    top = _header(image, draw, brand, colors, warnings, dark=dark)
+    if pack.get("icf_level1_badge"):
+        _paste_icf_badge(image, brand, (870, 35, 115, 115), warnings)
+    footer_y = _contact_footer(image, draw, brand, colors, warnings, dark=dark)
+    _INSIGHT_TEMPLATES[template](image, draw, pack, brand, colors, warnings,
+                                 top, footer_y, height, dark)
+    _review_ribbon(draw, pack, footer_y, brand, colors, warnings)
+    image.save(path, format="PNG")
+
+
 def _dark_texture(draw, width, height, colors):
     for offset in range(-height, width, 86):
         draw.line((offset, 0, offset + height, height), fill=(12, 43, 46), width=2)
@@ -597,6 +974,8 @@ def _render(pack, path, height, brand, warnings):
         _render_batch_feature(pack, path, height, brand, colors, warnings)
     elif pack.get("kind") == "batch":
         _render_batch(pack, path, height, brand, colors, warnings)
+    elif pack.get("kind") == "insight" or pack.get("template"):
+        _render_insight(pack, path, height, brand, colors, warnings)
     else:
         _render_news(pack, path, height, brand, colors, warnings)
 

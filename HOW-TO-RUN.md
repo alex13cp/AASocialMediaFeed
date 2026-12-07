@@ -280,12 +280,14 @@ Use this with `-NoAi`. Add an item **only after reading the original article**:
 
 ### The content bank (`content-bank.json`)
 
-The bank holds evergreen posts: FAQs, myth versus fact, trainer views and learner stories.
+The bank holds evergreen posts — not only news. Alongside FAQs, myth versus fact, trainer views and learner stories, it now carries **coaching tools, frameworks, models, ideas from well-known coaching books, live-coaching tips and ICF core competencies**, so the feed teaches as well as informs.
 - They're used on a news day when no article qualifies, so the day isn't wasted.
-- They can also run on fixed weekdays; see [section 10](#10-settings-you-can-change).
+- They can also run on fixed weekdays; see [section 10](#10-settings-you-can-change). The example config uses the bank on Monday and Sunday (`days: [0, 6]`).
 - Posts rotate: each approved post is used once before any repeats.
 
-Currently approved: Level 1 versus ACC, "coaching isn't advice", "not only for full-time coaches", what mentor coaching is, and how you learn to coach.
+**Ten templates, used at random.** Each bank post is drawn with one of ten on-brand layouts (editorial, spotlight, toolkit, framework flow, 2×2 model, checklist, ICF-competency medallion, bookshelf, stat/pull-quote and myth-vs-fact split). The kit picks a layout that suits the post's `type`, avoids repeating the last few layouts used, and stays stable for a given post and day — so a scroll through the feed looks varied and considered, never like one repeated card. You don't set the template; it's chosen for you. The chosen layout is recorded in each pack's `creative-brief.json` (`template`) and `verified-inputs.json`.
+
+Currently approved: the two myths, the GROW framework, the Wheel of Life tool, the Johari Window model, Co-Active Coaching and Time to Think (from the library), two live-coaching tips (holding silence; one clean question), three ICF core competencies (listens actively, evokes awareness, maintains presence) and a contracting insight. The FAQ posts stay unapproved until you recheck them against the current programme page.
 
 **To add a post,** add an entry like this and set `"approved": true` once the text is final:
 
@@ -308,6 +310,20 @@ Currently approved: Level 1 versus ACC, "coaching isn't advice", "not only for f
 | `trainer` | TRAINER PERSPECTIVE, with IN THEIR WORDS |
 | `story` | LEARNER STORY, with THEIR STORY |
 | `insight` | COACHING INSIGHT, with THE INSIGHT |
+| `tool` | COACHING TOOL, with WHAT IT IS |
+| `framework` | COACHING FRAMEWORK, with HOW IT WORKS |
+| `model` | COACHING MODEL, with THE MODEL |
+| `book` | FROM THE COACHING LIBRARY, with THE BIG IDEA |
+| `tip` | LIVE-COACHING TIP, with TRY THIS |
+| `competency` | ICF CORE COMPETENCY, with IN PRACTICE |
+
+**Optional richer fields.** The four core fields (`title`, `summary`, `why_it_matters`, `question`) are always used. These extra fields feed specific layouts and are ignored by layouts that don't need them:
+
+- `points`: a list of 3–5 short strings — the steps of a framework, the quadrants of a model, or a checklist of tips.
+- `author` and `book`: shown by the bookshelf layout for `book` posts.
+- `number`: the competency number shown in the medallion for `competency` posts (for example `"6"`).
+- `stat`: a short headline figure or phrase (for example `"30 sec"`) shown large by the stat layout.
+- `myth` and `fact`: the two halves of the myth-vs-fact split (a `myth` post falls back to `title` and `summary` if these are absent).
 
 - `id` must be unique.
 - Items containing the word **TEMPLATE** are never used.
@@ -357,7 +373,7 @@ Open `config.json` in Notepad. **Keep a copy before editing.** Commas and quotes
 | Setting | What it does | Current value |
 |---|---|---|
 | `lead_capture.text` / `url` / `button` | The one next step every post asks for | WhatsApp LEVEL1 to +91 90227 25030 |
-| `content_bank.days` | Weekdays that always use a bank post instead of news (Monday=0 … Sunday=6), with no AI cost | `[]` (only as a fallback) |
+| `content_bank.days` | Weekdays that always use a bank post (tool, framework, tip, competency, etc.) instead of news (Monday=0 … Sunday=6), with no AI cost | `[0, 6]` (Monday and Sunday) |
 | `media.video_days` | Weekdays that get a reel | `[3, 4]` (Thursday, Friday) |
 | `media.video` | `true` adds a reel every day | `false` |
 | `news.allowed_domains` | Sites news may come from | ICF, EMCC, AC, Yale, OD Network, CCL, ITAA, EATA, ANLP |

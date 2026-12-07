@@ -242,7 +242,7 @@ Hooks rotate by date so posts don't repeat. Every sentence is a fixed, reviewabl
 
 **Full cohorts as proof.** When the database marks a future cohort as full, `-CheckOnly` prints an approvable sentence such as "Our 15 Nov 2026 cohort is full." To use it, add it as `social_proof_text` in an event's approval in batch-approvals.json. This changes the approval, so that event's next pack is a new version.
 
-**Content bank.** content-bank.json holds evergreen posts: FAQs, myth versus fact, trainer views and learner stories. An item is used only when its `"approved"` is `true`.
+**Content bank.** content-bank.json holds evergreen posts — not just news, but coaching tools, frameworks, models, ideas from well-known coaching books, live-coaching tips, ICF core competencies, FAQs and myth-versus-fact. Each is drawn with one of ten on-brand templates, chosen at random (but suited to the post's type and never repeating the last few), so the feed looks varied rather than templated. An item is used only when its `"approved"` is `true`.
 - On a news day with no qualifying news, the kit uses the least recently used approved item instead of stopping.
 - To post bank items on fixed weekdays without calling the API, list those days in `content_bank.days` (Monday=0).
 - Items that contain "TEMPLATE" are never used.
